@@ -111,7 +111,7 @@
       '<div class="login"><div class="login-head"><img src="img/logo-256.png" alt="LivingSeed" width="120" height="120"><h1>Outreach Tracker</h1><p>Signed in with LivingSeed</p></div>' +
       '<div class="login-body"><div class="error" role="alert">' + h(message || 'The Outreach Tracker could not open.') + '</div>' +
       '<button type="button" class="btn primary block" id="ls-retry">Try again</button>' +
-      '<a class="btn quiet block" href="' + h(login) + '">Open LivingSeed</a>' +
+      '<a class="btn quiet block" href="' + h(login) + '#/account">Open my LivingSeed account</a>' +
       '<button type="button" class="btn danger block" id="ls-out">Sign out</button></div></div>';
     document.getElementById('ls-retry').onclick = function () { location.reload(); };
     document.getElementById('ls-out').onclick = function () { Auth.signOut(); showLogin(); };
@@ -496,7 +496,7 @@
     var tm = H.stats && H.stats.this_month;
     var monthName = new Date(today.slice(0, 7) + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
     var html =
-      '<section class="band"><h1>Hello, ' + h(first) + '</h1><p class="sub">' + h(ROLE[me.user.role]) + (me.scope.all ? ', all programs' : '') + '</p>' +
+      '<section class="band">' + (Auth.usesMeetings() ? '<a class="ls-link" href="' + h(Auth.loginUrl()) + '">‹ LivingSeed Meetings</a>' : '') + '<h1>Hello, ' + h(first) + '</h1><p class="sub">' + h(ROLE[me.user.role]) + (me.scope.all ? ', all programs' : '') + '</p>' +
       (tm ? '<p class="month">' + h(monthName) + ' so far, ' + plural(tm.reports, 'report') + '</p>' : '') + '</section>' +
       serverOldHtml() + homeCards(H, today);
     if (Auth.isShared()) html += '<div class="card alert-card"><span class="grow"><strong>Borrowed phone</strong><br><span class="small">You will be signed out when you close the app. Tap More, then Sign out, when you finish.</span></span></div>';
@@ -669,6 +669,10 @@
   }
 
   function myDetailsForm() {
+    if (me.linked) {   // build 12: name, phone and PIN live in LivingSeed
+      location.href = Auth.loginUrl() + '#/account';
+      return;
+    }
     sheet('My details',
       '<label class="field">Full name<input type="text" name="name" value="' + h(me.user.name) + '" required></label>' +
       '<label class="field">Phone number<input type="tel" name="phone" value="' + h(me.user.phone) + '" inputmode="tel"></label>' +
@@ -2374,11 +2378,12 @@
   function viewMore(el) {
     el.innerHTML = '<h1>More</h1>' +
       '<div class="list"><button type="button" class="row" id="my"><span class="avatar">' + h(initials(me.user.name)) + '</span><span class="grow"><span class="name">' + h(me.user.name) + '</span><br><span class="sub">' +
-        h(ROLE[me.user.role]) + (me.user.email ? ' · ' + h(me.user.email) : me.user.phone ? ' · ' + h(me.user.phone) : '') + '</span></span></button></div>' +
+        h(ROLE[me.user.role]) + (me.user.email ? ' · ' + h(me.user.email) : me.user.phone ? ' · ' + h(me.user.phone) : '') + '</span></span></button>' +
+        (Auth.usesMeetings() ? '<a class="row ls-back" href="' + h(Auth.loginUrl()) + '"><span class="grow"><span class="name">Back to LivingSeed Meetings</span><br><span class="sub">Same sign-in, no PIN needed</span></span><span aria-hidden="true">›</span></a>'
+          : me.linked ? '<a class="row ls-back" href="' + h(Auth.loginUrl()) + '#/account"><span class="grow"><span class="name">My LivingSeed account</span><br><span class="sub">Name, phone, PIN, sign out on all phones</span></span><span aria-hidden="true">›</span></a>' : '') + '</div>' +
       '<h3>Work</h3><div class="list">' +
         '<a class="row" href="#/tasks"><span class="grow"><span class="name">Tasks</span><br><span class="sub">' + (me.can.assign_tasks ? 'Hand a report, follow-up or children to someone in your team' : 'Jobs handed to you') + '</span></span></a>' +
         (me.can.reports ? '<a class="row" href="#/reports"><span class="grow"><span class="name">Combined report</span><br><span class="sub">For a meeting or a month: WhatsApp version and print</span></span></a>' : '') +
-        (Auth.usesMeetings() ? '<a class="row" href="' + h(Auth.loginUrl()) + '"><span class="grow"><span class="name">LivingSeed</span><br><span class="sub">Back to Meetings</span></span></a>' : '') +
         '<a class="row" href="#/sync"><span class="grow"><span class="name">Sync and download file</span><br><span class="sub">' + (Sync.waiting() + Sync.failed() ? (Sync.waiting() + Sync.failed()) + ' not sent yet' : 'Saves made offline') + (me.can.export_data ? ', and your records as an Excel file' : '') + '</span></span></a>' +
         (me.can.remind ? '<a class="row" href="#/reminders"><span class="grow"><span class="name">Reminders</span><br><span class="sub">Report reminders by email, WhatsApp or SMS</span></span></a>' : '') +
         (me.can.record ? '<a class="row" href="#/stats"><span class="grow"><span class="name">Statistics</span><br><span class="sub">Attendance, decisions, centers compared</span></span></a>' : '') +

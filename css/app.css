@@ -490,3 +490,8 @@ input[type=date] { min-width: 0; width: 100%; }
 #server-old { margin-top: -26px; position: relative; z-index: 1; }
 #server-old + .stats-cards { margin-top: 12px; }
 @media (min-width: 900px) { #server-old { margin-top: 14px; } }
+
+/* Build 12: the way back to LivingSeed Meetings */
+.band .ls-link { position: relative; z-index: 1; display: inline-block; margin-bottom: 10px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: .8rem; font-weight: 600; text-decoration: none; }
+.band .ls-link:hover, .band .ls-link:focus-visible { background: rgba(255,255,255,.24); }
+.ls-back .name { color: var(--forest); }

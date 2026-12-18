@@ -1,17 +1,30 @@
 {
-  "id": "./?app=outreach-tracker",
-  "name": "Outreach Tracker",
-  "short_name": "Outreach",
-  "description": "Attendance, follow-up and reports for outreach meetings.",
-  "start_url": "./",
-  "scope": "./",
+  "id": "/meetings/",
+  "name": "LivingSeed",
+  "short_name": "LivingSeed",
+  "description": "LivingSeed: installing from the Outreach Tracker installs the one LivingSeed app",
+  "start_url": "/meetings/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0e4a22",
-  "theme_color": "#0e4a22",
+  "background_color": "#f2f6f1",
+  "theme_color": "#0b3d1f",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/meetings/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/meetings/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/meetings/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
