@@ -235,8 +235,8 @@
     if (window.navigator.standalone) return '';
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     if (!window.__installPrompt && !ios) return '';
-    return '<div class="install' + (compact ? ' compact' : '') + '"><img src="icons/icon-192.png" alt="" width="44" height="44"><div class="grow"><strong>Install the app</strong><br>' +
-      '<span class="small muted">' + (window.__installPrompt ? 'Opens from your home screen and works with no signal.' : 'In Safari tap Share, then "Add to Home Screen".') + '</span></div>' +
+    return '<div class="install' + (compact ? ' compact' : '') + '"><img src="icons/icon-192.png" alt="" width="44" height="44"><div class="grow"><strong>Install LivingSeed</strong><br>' +
+      '<span class="small muted">' + (window.__installPrompt ? 'One app for Meetings and the Outreach Tracker. Opens from your home screen and works with no signal.' : 'In Safari tap Share, then "Add to Home Screen". One app for Meetings and the Outreach Tracker.') + '</span></div>' +
       (window.__installPrompt ? '<button type="button" class="btn mini" data-install>Install</button>' : '') + '</div>';
   }
   function wireInstall(el) {
