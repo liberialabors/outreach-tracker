@@ -57,6 +57,15 @@
     isShared: function () { var s = lsSession(); return !!(s && s.notMine); },
     sessionToken: function () { return null; },
     googleAvailable: function () { return false; },
+    /** Calls the LivingSeed Meetings API with this phone's LivingSeed sign-in (e.g. 'geo' for Region › Zone › Field). */
+    hub: function (fn) {
+      var ses = lsSession();
+      if (!ses || !ses.token) return Promise.reject(new Error('Sign in to LivingSeed first.'));
+      return fetch(cfg.LS_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', credentials: 'omit', cache: 'no-store',
+        body: JSON.stringify({ fn: fn, args: [], token: ses.token }) })
+        .then(function (r) { return r.json(); }, function () { throw new Error('No connection to LivingSeed. Try again.'); })
+        .then(function (j) { if (!j.ok) throw new Error(j.error || 'LivingSeed did not answer.'); return j.result; });
+    },
     /** True when this person also uses LivingSeed Meetings (for the link back). */
     usesMeetings: function () { return !!(pass && claims(pass).m); },
     loginUrl: function () { return cfg.LS_LOGIN_URL || '../meetings/'; },

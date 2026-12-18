@@ -694,7 +694,7 @@
           (full ? '<button class="btn ghost mini" data-add-center="' + h(p.program_id) + '">+ Center</button>' : '') + '</div></div>' +
           '<div class="list">' + (cs.length ? cs.map(function (c) {
             return '<button type="button" class="row" data-center="' + h(c.center_id) + '"><span class="avatar">' + h(initials(c.name)) + '</span><span class="grow"><span class="name">' + h(c.name) + '</span>' +
-              (c.location ? '<br><span class="sub">' + h(c.location) + '</span>' : '') + (c.status !== 'active' ? '<br><span class="badge off">Switched off</span>' : '') + '</span></button>';
+              (c.location ? '<br><span class="sub">' + h(c.location) + '</span>' : '') + (c.hub_place ? '<br><span class="sub">LivingSeed: ' + h(c.hub_place) + '</span>' : '') + (c.status !== 'active' ? '<br><span class="badge off">Switched off</span>' : '') + '</span></button>';
           }).join('') : '<div class="empty">No centers yet.</div>') + '</div></section>';
       }).join('') : '<div class="card"><p class="muted">No programs yet.' + (me.can.manage_programs ? ' Tap “+ Program” to add the first one.' : '') + '</p></div>');
     if (me.can.manage_programs) $('#add-program').onclick = function () { programForm(null); };
@@ -730,14 +730,30 @@
       });
     if (p) wireStatus(d, 'program', p, p.program_id, 'program');
   }
+  var GEO = null;   // LivingSeed Region › Zone › Field, for linking outreach centers (build 12.1)
   function centerForm(c, programId) {
+    var top = me.linked && (me.user.role === 'SUPER_ADMIN' || me.user.role === 'ADMIN');
+    if (top && !GEO) {
+      busy(true);
+      return Auth.hub('geo').then(function (g) { GEO = g; busy(false); centerForm(c, programId); }, function (e) { busy(false); GEO = { areas: [], failed: e.message }; centerForm(c, programId); });
+    }
+    var byId = {}; ((GEO && GEO.areas) || []).forEach(function (a) { byId[a.id] = a; });
+    var path = function (id) { var out = [], a = byId[id], n = 0; while (a && n++ < 5) { out.unshift(a.name); a = byId[a.parentId]; } return out.join(' › '); };
+    var fields = ((GEO && GEO.areas) || []).filter(function (a) { return a.level === 'field'; }).sort(function (x, y) { return path(x.id).localeCompare(path(y.id)); });
+    var hubBox = !top ? '' : GEO.failed ? '<p class="small muted">LivingSeed field: ' + h(GEO.failed) + '</p>' :
+      '<label class="field">LivingSeed field<span class="hint">Regional, zonal and field leaders of this field see this center.</span><select name="hub_field"><option value="">Not linked</option>' +
+        fields.map(function (f) { return '<option value="' + h(f.id) + '"' + (c && c.hub_field === f.id ? ' selected' : '') + '>' + h(path(f.id)) + '</option>'; }).join('') + '</select></label>';
     var d = sheet(c ? 'Edit center' : 'New center in ' + programName(programId),
       '<label class="field">Center name<input type="text" name="name" value="' + h(c ? c.name : '') + '" required></label>' +
-      '<label class="field">Location<input type="text" name="location" value="' + h(c ? c.location : '') + '"></label>' +
+      '<label class="field">Location<input type="text" name="location" value="' + h(c ? c.location : '') + '"></label>' + hubBox +
       (c ? statusButton('center', c, c.center_id, 'center') : ''),
       c ? 'Save' : 'Add center', function (form) {
-        var f = form.elements;
-        return Api.call('saveCenter', { center_id: c ? c.center_id : undefined, program_id: programId, name: f.name.value, location: f.location.value })
+        var f = form.elements, pl = { center_id: c ? c.center_id : undefined, program_id: programId, name: f.name.value, location: f.location.value };
+        if (f.hub_field) {
+          var fd = byId[f.hub_field.value], zn = fd ? byId[fd.parentId] : null;
+          pl.hub = { field: fd ? fd.id : '', zone: zn ? zn.id : '', region: zn ? zn.parentId : '', place: fd ? path(fd.id) : '' };
+        }
+        return Api.call('saveCenter', pl)
           .then(refreshMe).then(function () { toast('Saved'); render(); });
       });
     if (c) wireStatus(d, 'center', c, c.center_id, 'center');
