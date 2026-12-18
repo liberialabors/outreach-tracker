@@ -10,7 +10,7 @@
   var me = null;            // answer of the `me` call: user, scope, programs, centers, permissions
   var users = [];
 
-  var ROLE = { SUPER_ADMIN: 'Super Admin', ADMIN: 'Admin', COORDINATOR: 'Coordinator', LEADER: 'Center Leader', ASSISTANT: 'Assistant', VIEWER: 'Viewer' };
+  var ROLE = { SUPER_ADMIN: 'Admin', ADMIN: 'Admin', COORDINATOR: 'Coordinator', LEADER: 'Center Leader', ASSISTANT: 'Assistant', VIEWER: 'Viewer' };
   var ICON = {
     home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
     people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.8a3.5 3.5 0 010 6.4M18.5 14.8c1.7.8 2.7 2.5 3 5.2"/></svg>',
@@ -96,7 +96,27 @@
 
   /* ---------- sign-in ---------- */
   var HOW_KEY = 'ot.how';   // which way this phone signed in last time (google | phone); nothing personal
+  /* Build 12: one LivingSeed sign-in. Without a LivingSeed session, open the LivingSeed sign-in page and come back here.
+     With one, the Outreach server refused it: show why, with a way back to LivingSeed. */
   function showLogin(message) {
+    me = null;
+    var t0 = document.getElementById('toast'); if (t0) t0.className = '';
+    var login = Auth.loginUrl();
+    if (!Auth.has()) {
+      location.replace(login + '?next=' + encodeURIComponent(location.pathname) + (message ? '&msg=' + encodeURIComponent(message) : ''));
+      root.innerHTML = '<div class="login"><div class="login-head"><img src="img/logo-256.png" alt="LivingSeed" width="120" height="120"><h1>Outreach Tracker</h1><p>Opening the LivingSeed sign-in…</p></div></div>';
+      return;
+    }
+    root.innerHTML =
+      '<div class="login"><div class="login-head"><img src="img/logo-256.png" alt="LivingSeed" width="120" height="120"><h1>Outreach Tracker</h1><p>Signed in with LivingSeed</p></div>' +
+      '<div class="login-body"><div class="error" role="alert">' + h(message || 'The Outreach Tracker could not open.') + '</div>' +
+      '<button type="button" class="btn primary block" id="ls-retry">Try again</button>' +
+      '<a class="btn quiet block" href="' + h(login) + '">Open LivingSeed</a>' +
+      '<button type="button" class="btn danger block" id="ls-out">Sign out</button></div></div>';
+    document.getElementById('ls-retry').onclick = function () { location.reload(); };
+    document.getElementById('ls-out').onclick = function () { Auth.signOut(); showLogin(); };
+  }
+  function showLoginOld_(message) {
     me = null;
     var t = document.getElementById('toast'); if (t) t.className = '';
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);   // next sign-in opens on Home
@@ -570,7 +590,7 @@
         (u.phone ? '<p class="small muted">' + h(u.phone) + '</p><div class="actions" style="margin-top:12px"><a class="btn quiet" href="tel:' + h(u.phone.replace(/[^\d+]/g, '')) + '">Call</a>' +
           (ph ? '<a class="btn quiet" href="https://wa.me/' + ph + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + '</div>' : '') +
         '<p class="small muted" style="margin-top:14px">' + (u.role === me.user.role ? 'Same level as you: you can see, not change, this person. ' : '') +
-        'Only ' + (u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'a Super Admin' : u.role === 'COORDINATOR' ? 'an Admin or Super Admin' : 'their manager') + ' can change these details.</p>');
+        'Only ' + (u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'another Admin, or LivingSeed national leaders,' : u.role === 'COORDINATOR' ? 'an Admin' : 'their manager') + ' can change these details.</p>');
       return;
     }
     var d = sheet(u.name, '<p class="muted">' + h(ROLE[u.role]) + (userScopeText(u) ? ' · ' + h(userScopeText(u)) : '') + '</p>' +
@@ -625,7 +645,8 @@
         fullPrograms.map(function (p) { return '<label class="check"><input type="checkbox" name="program" value="' + h(p.program_id) + '"' + (v.program_ids.indexOf(p.program_id) !== -1 ? ' checked' : '') + '><span><strong>All of ' + h(p.name) + '</strong></span></label>'; }).join('') +
         centers.map(function (c) { return '<label class="check"><input type="checkbox" name="centers" value="' + h(c.center_id) + '"' + (v.center_ids.indexOf(c.center_id) !== -1 ? ' checked' : '') + '><span>' + h(centerLabel(c)) + ' only</span></label>'; }).join('') + '</div>' +
       '<label class="field">Phone number<input type="tel" name="phone" value="' + h(v.phone) + '" inputmode="tel" placeholder="0770 000 000"></label>' +
-      '<label class="field">Google email<span class="hint">Leave empty if they will only use phone + PIN.</span><input type="email" name="email" value="' + h(v.email) + '" autocomplete="off" autocapitalize="none"></label>' +
+      (me.linked ? '<p class="small muted">Use the same phone number or email as in LivingSeed Meetings. They sign in there; their sign-in details are sent from Team in LivingSeed.</p>' : '') +
+      '<label class="field">' + (me.linked ? 'Email' : 'Google email') + '<span class="hint">' + (me.linked ? 'Optional.' : 'Leave empty if they will only use phone + PIN.') + '</span><input type="email" name="email" value="' + h(v.email) + '" autocomplete="off" autocapitalize="none"></label>' +
       (me.pin_login ? '<label class="check"><input type="checkbox" name="allow_pin"' + (v.allow_pin ? ' checked' : '') + '><span><strong>Can sign in with phone number + PIN</strong><br><span class="small muted">For people without Google, or who use a borrowed phone. You get a setup code to give them.</span></span></label>' : '');
     var d = sheet(u ? 'Edit ' + u.name : 'Add a person', body, u ? 'Save' : 'Add person', function (form) {
       var f = form.elements, role = f.role.value, one = role === 'LEADER' || role === 'ASSISTANT', many = role === 'COORDINATOR' || role === 'VIEWER';
@@ -1301,7 +1322,7 @@
       if (!file) return;
       if (file.size > 2000000) { box.innerHTML = '<p class="error">That file is too large.</p>'; return; }
       box.innerHTML = '<p class="small muted">Checking the file…</p>';
-      if (serverOld()) { box.innerHTML = '<p class="error">Import is blocked until the server is updated (Code.gs build ' + SERVER_BUILD + '). Ask your Super Admin.</p>'; return; }
+      if (serverOld()) { box.innerHTML = '<p class="error">Import is blocked until the server is updated (Code.gs build ' + SERVER_BUILD + '). Ask your Admin.</p>'; return; }
       readImportFile(file).then(function (rows) {
         if (rows.length < 2) throw new Error('The file has no children under the first row.');
         parsed = csvToObjects(rows);
@@ -2357,6 +2378,7 @@
       '<h3>Work</h3><div class="list">' +
         '<a class="row" href="#/tasks"><span class="grow"><span class="name">Tasks</span><br><span class="sub">' + (me.can.assign_tasks ? 'Hand a report, follow-up or children to someone in your team' : 'Jobs handed to you') + '</span></span></a>' +
         (me.can.reports ? '<a class="row" href="#/reports"><span class="grow"><span class="name">Combined report</span><br><span class="sub">For a meeting or a month: WhatsApp version and print</span></span></a>' : '') +
+        (Auth.usesMeetings() ? '<a class="row" href="' + h(Auth.loginUrl()) + '"><span class="grow"><span class="name">LivingSeed</span><br><span class="sub">Back to Meetings</span></span></a>' : '') +
         '<a class="row" href="#/sync"><span class="grow"><span class="name">Sync and download file</span><br><span class="sub">' + (Sync.waiting() + Sync.failed() ? (Sync.waiting() + Sync.failed()) + ' not sent yet' : 'Saves made offline') + (me.can.export_data ? ', and your records as an Excel file' : '') + '</span></span></a>' +
         (me.can.remind ? '<a class="row" href="#/reminders"><span class="grow"><span class="name">Reminders</span><br><span class="sub">Report reminders by email, WhatsApp or SMS</span></span></a>' : '') +
         (me.can.record ? '<a class="row" href="#/stats"><span class="grow"><span class="name">Statistics</span><br><span class="sub">Attendance, decisions, centers compared</span></span></a>' : '') +
@@ -2364,14 +2386,14 @@
         (me.can.record ? '<a class="row" href="#/templates"><span class="grow"><span class="name">Message templates</span><br><span class="sub">Texts for WhatsApp and SMS follow-up</span></span></a>' : '') +
         (me.can.manage_centers ? '<a class="row" href="#/centers"><span class="grow"><span class="name">Programs and centers</span><br><span class="sub">Add, rename or switch off</span></span></a>' : '') +
       '</div>' +
-      (me.can.settings ? '<h3>Super Admin</h3><div class="list">' +
+      (me.can.settings ? '<h3>Admin</h3><div class="list">' +
         '<button type="button" class="row" id="settings"><span class="grow"><span class="name">System settings</span><br><span class="sub">Name, sign-in, reminders</span></span></button>' +
         '<button type="button" class="row" id="shares"><span class="grow"><span class="name">Sharing between programs</span><br><span class="sub">Let one program see another\'s figures</span></span></button></div>' : '') +
       (me.can.child_rules ? '<button type="button" class="row" id="child-rules"><span class="grow"><span class="name">Child form rules</span><br><span class="sub">Phone number ' + (me.rules.require_child_phone ? 'required' : 'optional') + '</span></span></button>' : '') +
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 11.1</p>';
+      '<p class="small muted center">Outreach Tracker, version 12.0 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
@@ -2556,7 +2578,7 @@
     var steps = hp.steps.filter(Boolean);
     var d = sheet('Help: ' + hp.title, '<ol class="steps">' + steps.map(function (t) { return '<li>' + h(t) + '</li>'; }).join('') + '</ol>' +
       (hp.tour && visibleStops(hp.tour).length ? '<button type="button" class="btn ghost block" id="tour-now" style="margin-top:12px">Show me on the screen</button>' : '') +
-      '<p class="small muted" style="margin-top:12px">Still stuck? Ask your ' + (me.user.role === 'SUPER_ADMIN' ? 'fellow Super Admin' : me.user.role === 'ADMIN' ? 'Super Admin' : me.user.role === 'COORDINATOR' ? 'Admin' : 'coordinator') + '.</p>');
+      '<p class="small muted" style="margin-top:12px">Still stuck? Ask your ' + (me.user.role === 'SUPER_ADMIN' || me.user.role === 'ADMIN' ? 'fellow Admin' : me.user.role === 'COORDINATOR' ? 'Admin' : 'coordinator') + '.</p>');
     var t = $('#tour-now', d); if (t) t.onclick = function () { d.close(); runTour(page, hp.tour); };
   }
 
@@ -2639,7 +2661,8 @@
     }
     root.innerHTML = '<div class="boot"><img src="img/logo-256.png" alt="" width="88" height="88"><p>Signing you in…</p></div>';
     return boot().then(render).catch(function (e) {
-      if (me === null && Auth.has()) {     // network trouble, not a refusal
+      var refused = ['AUTH_EXPIRED', 'AUTH_REQUIRED', 'NOT_REGISTERED', 'NOT_CONFIGURED', 'CLIENT_MISMATCH'].indexOf(e && e.code) !== -1;
+      if (me === null && Auth.has() && !refused) {     // network trouble, not a refusal
         root.innerHTML = '<div class="boot"><img src="img/logo-256.png" alt="" width="88" height="88"><p>' + h(e.message) + '</p><button class="btn" id="retry">Try again</button></div>';
         $('#retry').onclick = start;
       }

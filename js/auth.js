@@ -1,103 +1,83 @@
-/* Sign-in state: Google ID token, or a phone + PIN session. */
+/* Sign-in (build 12): one LivingSeed sign-in for everything.
+   The LivingSeed session is kept on this site (liberialabors.github.io) by LivingSeed Meetings.
+   This file asks LivingSeed Meetings for a short Outreach pass and sends it with every call.
+   Nobody signs in here any more: without a LivingSeed session the app opens the LivingSeed sign-in page. */
 (function () {
   'use strict';
-  var cfg = window.OT_CONFIG || {}, KEY = 'ot.auth';
-  var waiting = null, googleReady = null, listeners = { signedIn: null, lost: null };
+  var cfg = window.OT_CONFIG || {}, LS_KEY = 'ls_session', PASS_KEY = 'ot.pass';
+  var listeners = { signedIn: null, lost: null };
+  var getting = null;
 
-  function load() {
-    try { return JSON.parse(sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
+  function store(name) { try { return window[name]; } catch (e) { return null; } }
+  function lsSession() {
+    try { return JSON.parse((store('sessionStorage') && sessionStorage.getItem(LS_KEY)) || (store('localStorage') && localStorage.getItem(LS_KEY)) || 'null'); } catch (e) { return null; }
   }
-  function save(a) {
-    clear(true);
-    // "This is not my phone": kept only until the tab closes.
-    try { (a.shared ? sessionStorage : localStorage).setItem(KEY, JSON.stringify(a)); } catch (e) { /* private mode */ }
-    memory = a;
-  }
-  /** keepScreens: a renewed sign-in of the same person keeps the remembered screens; signing out removes them. */
-  function clear(keepScreens) {
-    memory = null;
-    try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    if (!keepScreens && window.Api && window.Api.store) window.Api.store.clear();
-  }
-  var memory = load();
+  function where() { var s = lsSession(); return s && s.notMine ? 'sessionStorage' : 'localStorage'; }
+  function loadPass() { try { return JSON.parse(sessionStorage.getItem(PASS_KEY) || localStorage.getItem(PASS_KEY) || 'null'); } catch (e) { return null; } }
+  function savePass(p) { try { window[where()].setItem(PASS_KEY, JSON.stringify(p)); } catch (e) { /* private mode: memory only */ } }
+  function clearPass() { pass = null; try { sessionStorage.removeItem(PASS_KEY); localStorage.removeItem(PASS_KEY); } catch (e) { /* ignore */ } }
+  function clearLs() { try { sessionStorage.removeItem(LS_KEY); localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ } }
+  var pass = loadPass();
 
-  function wire(a) {
-    if (!a) return null;
-    return a.type === 'google' ? { type: 'google', idToken: a.idToken } : { type: 'session', token: a.token };
+  function claims(p) {
+    try { var b = String(p.pass).split('.')[0].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch (e) { return {}; }
   }
-  function claims(jwt) {
-    try {
-      var b = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      return JSON.parse(decodeURIComponent(escape(atob(b))));
-    } catch (e) { return {}; }
-  }
+  function fail(code, message) { var e = new Error(message); e.code = code; return e; }
 
-  /* ---- Google ---- */
-  function loadGoogle() {
-    if (!cfg.GOOGLE_CLIENT_ID) return Promise.reject(new Error('no client id'));
-    if (googleReady) return googleReady;
-    googleReady = new Promise(function (resolve, reject) {
-      var s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = function () {
-        google.accounts.id.initialize({ client_id: cfg.GOOGLE_CLIENT_ID, callback: onCredential,
-          auto_select: true, cancel_on_tap_outside: false, use_fedcm_for_prompt: true });
-        resolve();
-      };
-      s.onerror = function () { googleReady = null; reject(new Error('offline')); };
-      document.head.appendChild(s);
-    });
-    return googleReady;
+  /** A pass that is still good for 5 minutes, or a fresh one from LivingSeed. */
+  function getPass(force) {
+    var s = lsSession();
+    if (!s || !s.token) return Promise.resolve(null);
+    if (!force && pass && pass.exp > Date.now() + 5 * 60000) return Promise.resolve(pass);
+    if (getting) return getting;
+    getting = fetch(cfg.LS_API_URL, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', credentials: 'omit', cache: 'no-store',
+      body: JSON.stringify({ fn: 'outreachPass', args: [], token: s.token })
+    }).then(function (r) { return r.json(); }, function () {
+      getting = null;
+      if (pass && pass.exp > Date.now()) return { ok: true, result: pass };   // offline: keep using a pass that has not run out
+      throw fail('OFFLINE', 'No connection to the server. Check your internet and try again.');
+    }).then(function (j) {
+      getting = null;
+      if (j.ok) {
+        pass = j.result; savePass(pass);
+        return pass;
+      }
+      if (j.code === 'AUTH') { clearLs(); clearPass(); throw fail('AUTH_REQUIRED', j.error || 'Please sign in again.'); }
+      if (j.code === 'DENIED') { clearPass(); throw fail('NOT_REGISTERED', j.error || 'You have no access to the Outreach Tracker.'); }
+      throw fail('SERVER_ERROR', j.error || 'LivingSeed did not answer. Try again.');
+    }, function (e) { getting = null; throw e; });
+    return getting;
   }
-  function onCredential(resp) {
-    var c = claims(resp.credential);
-    save({ type: 'google', idToken: resp.credential, exp: c.exp || 0, email: c.email || '' });
-    if (waiting) { var w = waiting; waiting = null; w(wire(memory)); }
-    else if (listeners.signedIn) listeners.signedIn();
-  }
-  /** Asks Google for a fresh token without bothering the user. Resolves null if that is not possible. */
-  function renew() {
-    if (!memory || memory.type !== 'google') return Promise.resolve(null);
-    return loadGoogle().then(function () {
-      return new Promise(function (resolve) {
-        var done = false, finish = function (v) { if (!done) { done = true; waiting = null; resolve(v); } };
-        waiting = finish;
-        google.accounts.id.prompt();
-        setTimeout(function () { finish(null); }, 12000);
-      });
-    }).catch(function () { return null; });
-  }
+  function wire(p) { return p ? { type: 'livingseed', token: p.pass } : null; }
 
   window.Auth = {
     on: function (name, fn) { listeners[name] = fn; },
-    has: function () { return !!memory; },
-    isShared: function () { return !!(memory && memory.shared); },
-    sessionToken: function () { return memory && memory.type === 'session' ? memory.token : null; },
-    googleAvailable: function () { return !!cfg.GOOGLE_CLIENT_ID; },
-    /** The auth object for the next API call, renewing an expiring Google token first. */
+    has: function () { var s = lsSession(); return !!(s && s.token); },
+    isShared: function () { var s = lsSession(); return !!(s && s.notMine); },
+    sessionToken: function () { return null; },
+    googleAvailable: function () { return false; },
+    /** True when this person also uses LivingSeed Meetings (for the link back). */
+    usesMeetings: function () { return !!(pass && claims(pass).m); },
+    loginUrl: function () { return cfg.LS_LOGIN_URL || '../meetings/'; },
+    /** The auth object for the next API call. */
     current: function () {
-      if (!memory) return Promise.resolve(null);
-      if (memory.type === 'google' && memory.exp * 1000 < Date.now() + 60000) {
-        return renew().then(function (a) { return a || wire(memory); });   // server has the final say
-      }
-      return Promise.resolve(wire(memory));
-    },
-    renew: renew,
-    renderGoogleButton: function (el) {
-      return loadGoogle().then(function () {
-        google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with',
-          width: Math.min(360, el.clientWidth || 320) });
+      return getPass(false).then(wire, function (e) {
+        if (e.code === 'AUTH_REQUIRED' || e.code === 'NOT_REGISTERED') window.Auth.lost(e);
+        throw e;
       });
     },
-    startSession: function (token, shared) { save({ type: 'session', token: token, shared: !!shared }); },
+    renew: function () { return getPass(true).then(wire, function () { return null; }); },
+    renderGoogleButton: function () { return Promise.reject(new Error('Sign in through LivingSeed.')); },
+    startSession: function () { /* sign-in happens in LivingSeed Meetings */ },
+    /** Signing out here signs out of LivingSeed on this phone too (one sign-in). */
     signOut: function () {
-      if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
-      clear();
+      clearPass(); clearLs();
+      if (window.Api && window.Api.store) window.Api.store.clear();
     },
-    /** The server refused our sign-in: forget it and show the sign-in screen with the reason. */
+    /** The Outreach server refused the pass. The LivingSeed session stays (LivingSeed ends it itself), so the reason can be shown. */
     lost: function (err) {
-      if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
-      clear();
+      clearPass();
       if (listeners.lost) listeners.lost(err);
     }
   };
