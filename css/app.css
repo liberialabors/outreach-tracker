@@ -495,3 +495,14 @@ input[type=date] { min-width: 0; width: 100%; }
 .band .ls-link { position: relative; z-index: 1; display: inline-block; margin-bottom: 10px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: .8rem; font-weight: 600; text-decoration: none; }
 .band .ls-link:hover, .band .ls-link:focus-visible { background: rgba(255,255,255,.24); }
 .ls-back .name { color: var(--forest); }
+
+/* build 13: Zoom */
+.zoom-todo{display:flex;align-items:center;gap:12px}
+.zic{width:40px;height:40px;border-radius:12px;background:#2d8cff;color:#fff;display:grid;place-items:center;flex:none}
+.row-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row-btns input{flex:1;min-width:0}.row-btns .field{flex:1;min-width:130px}
+.note-warn{background:#fff6e0;border:1px solid #f3d38a;border-radius:12px;padding:12px;margin-top:10px}
+.ok-note{background:#e8f6ee;border-radius:12px;padding:10px 12px;margin-top:10px}
+.linkish{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0}
+.danger-t{color:#b42318!important}
+.check .hint{display:block}
+.zc{margin-top:10px}

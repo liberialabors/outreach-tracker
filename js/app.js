@@ -290,7 +290,7 @@
       ['centers', 'Centers', me.can.manage_centers]
     ].filter(function (x) { return x[2] && !has[x[0]]; });
   }
-  var EXTRA = { centers: 'more', take: 'meetings', people: 'more', stats: 'more', templates: 'more', tasks: 'more', reminders: 'more', notifications: 'home', reports: 'more', sync: 'more' };
+  var EXTRA = { zoom: 'meetings', centers: 'more', take: 'meetings', people: 'more', stats: 'more', templates: 'more', tasks: 'more', reminders: 'more', notifications: 'home', reports: 'more', sync: 'more' };
   var VIEWS = {};
   var leaveGuard = null;          // set by a screen with unsaved changes; returns true if it is fine to leave
   var currentHash = '';
@@ -301,7 +301,7 @@
       (page === 'centers' && me.can.manage_centers) || (page === 'take' && (me.can.record || jobsOf('report').length)) ||
       (page === 'people' && (me.can.manage_users || me.user.role === 'ASSISTANT')) ||
       page === 'stats' || (page === 'reports' && me.can.reports) || page === 'sync' || (page === 'templates' && (me.can.record || jobsOf('followup').length)) || page === 'tasks' || page === 'notifications' ||
-      (page === 'reminders' && me.can.remind);
+      (page === 'reminders' && me.can.remind) || page === 'zoom';
     if (!allowed) { page = 'home'; parts = ['home']; }
     var tab = tabs.some(function (t) { return t[0] === page; }) ? page : (EXTRA[page] || page);
     return { page: page, args: parts.slice(1), tab: tab, tabs: tabs };
@@ -505,6 +505,10 @@
       html += '<a class="card alert-card" href="#/participants/incomplete" id="to-complete"><span class="grow"><strong>' + plural(tc, 'child', 'children') + (tc === 1 ? ' has' : ' have') + ' details to fill in</strong>' +
         '<br><span class="small">A phone number, address, date of birth or the guardian\'s consent. Tap to complete them now.</span></span><span aria-hidden="true">›</span></a>';
     }
+    (H.zoom_todo || []).filter(function (t) { return t.done < t.centers; }).forEach(function (t) {
+      html += '<a class="card alert-card zoom-todo" href="#/zoom/' + h(t.meeting_id) + '"><span class="zic">' + ICON_ZOOM + '</span><span class="grow"><strong>Zoom link for ' + h(t.name.replace(/\d{4}-\d{2}-\d{2}$/, function (d) { return fmtDate(d); })) + '</strong>' +
+        '<br><span class="small">' + t.done + ' of ' + plural(t.centers, 'center') + ' done. Fill in the email that receives your center\'s link.</span></span><span aria-hidden="true">›</span></a>';
+    });
     if ((me.jobs || []).length) html += '<h3>Handed to you</h3>' + me.jobs.map(jobCard).join('');
     if (!H.stats && H.followups && (H.followups.count || H.followups.birthdays)) {
       var n = H.followups.count, b = H.followups.birthdays;
@@ -772,6 +776,7 @@
       '<div class="head"><div><p class="small muted">' + h(fmtDate(m.date)) + (me.programs.length > 1 ? ' · ' + h(programName(m.program_id)) : '') + '</p>' +
       '<h2>' + h(m.theme) + '</h2>' + (m.scripture ? '<p class="small muted">' + h(m.scripture) + '</p>' : '') + '</div>' +
       (m.status === 'closed' ? '<span class="badge off">Closed</span>' : '') +
+      (!compact && (m.can_manage || ['COORDINATOR', 'LEADER'].indexOf(me.user.role) !== -1) ? '<button type="button" class="btn quiet mini" data-zoom>Zoom</button>' : '') +
       (m.can_manage && !compact ? '<button type="button" class="btn quiet mini" data-manage>Manage</button>' : '') + '</div>' +
       (m.centers.length ? '<div class="list">' + m.centers.map(function (c) {
         var handed = jobsOf('report').some(function (j) { return j.meeting_id === m.meeting_id && j.center_id === c.center_id; });
@@ -791,6 +796,7 @@
       var m = meetings.filter(function (x) { return x.meeting_id === card.dataset.meeting; })[0];
       $all('button[data-take]', card).forEach(function (b) { b.onclick = function () { go('#/take/' + m.meeting_id + '/' + b.dataset.take); }; });
       var mg = $('[data-manage]', card); if (mg) mg.onclick = function () { meetingActions(m); };
+      var zb = $('[data-zoom]', card); if (zb) zb.onclick = function () { go('#/zoom/' + m.meeting_id); };
     });
   }
   function viewMeetings(el) {
@@ -811,17 +817,28 @@
       (!m && progs.length > 1 ? '<label class="field">Program<select name="program">' + progs.map(function (p) { return '<option value="' + h(p.program_id) + '">' + h(p.name) + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="field">Date<span class="hint">All centers meet on this date.</span><input type="date" name="date" value="' + h(m ? m.date : '') + '" required></label>' +
       '<label class="field">Theme<input type="text" name="theme" value="' + h(m ? m.theme : '') + '" required></label>' +
-      '<label class="field">Scripture<input type="text" name="scripture" value="' + h(m ? m.scripture : '') + '" placeholder="e.g. Daniel 1:8"></label>',
+      '<label class="field">Scripture<input type="text" name="scripture" value="' + h(m ? m.scripture : '') + '" placeholder="e.g. Daniel 1:8"></label>' +
+      (!m ? '<label class="check"><input type="checkbox" name="zoom"><span>Create a Zoom meeting for this<span class="hint">One Zoom meeting; each center gets its own link. Center leaders fill in the email.</span></span></label>' +
+        '<div class="zoom-fields" hidden><label class="field">Starts at<input type="time" name="ztime" value="15:00"></label>' +
+        '<label class="field">Length<select name="zdur">' + [60, 90, 120, 180, 240].map(function (n) { return '<option value="' + n + '"' + (n === 120 ? ' selected' : '') + '>' + (n < 120 ? n + ' min' : n / 60 + ' hours') + '</option>'; }).join('') + '</select></label></div>' : ''),
       m ? 'Save' : 'Create meeting', function (form) {
-        var f = form.elements;
+        var f = form.elements, wantZoom = !m && f.zoom && f.zoom.checked;
+        var zp = wantZoom ? { start: f.date.value + 'T' + (f.ztime.value || '15:00'), duration: Number(f.zdur.value) } : null;
         return Api.call('saveMeeting', { meeting_id: m ? m.meeting_id : undefined, program_id: m ? m.program_id : (f.program ? f.program.value : progs[0].program_id),
-          date: f.date.value, theme: f.theme.value, scripture: f.scripture.value }).then(function () { toast(m ? 'Meeting saved' : 'Meeting created'); render(); });
+          date: f.date.value, theme: f.theme.value, scripture: f.scripture.value }).then(function (r) {
+          if (!zp) { toast(m ? 'Meeting saved' : 'Meeting created'); render(); return; }
+          zp.meeting_id = r.meeting_id;
+          return ozCreate(zp).then(function (made) { toast(made ? 'Meeting and Zoom created' : 'Meeting created (no Zoom)'); go('#/zoom/' + r.meeting_id); });
+        });
       });
+    var zc = document.querySelector('dialog[open] input[name=zoom]');
+    if (zc) zc.onchange = function () { document.querySelector('dialog[open] .zoom-fields').hidden = !zc.checked; };
   }
   function meetingActions(m) {
     var started = m.centers.some(function (c) { return c.state !== 'none'; });
     var d = sheet(m.theme, '<p class="muted">' + h(fmtDate(m.date)) + '</p><div class="stack" style="margin-top:16px">' +
       '<button type="button" class="btn quiet block" data-a="edit">Edit date, theme or scripture</button>' +
+      '<button type="button" class="btn quiet block" data-a="zoom">Zoom meeting and center links</button>' +
       (me.can.remind && m.centers.some(function (c) { return c.state !== 'submitted'; }) ? '<button type="button" class="btn ghost block" data-a="remind">Remind centers that have not submitted</button>' : '') +
       (m.status === 'closed' ? '<button type="button" class="btn ghost block" data-a="open">Reopen for corrections</button>'
         : '<button type="button" class="btn quiet block" data-a="close">Close the meeting</button><p class="small muted">Leaders and assistants can correct their report until you close it.</p>') +
@@ -830,6 +847,7 @@
       b.onclick = function () {
         var a = b.dataset.a; d.close();
         if (a === 'edit') return meetingForm(m);
+        if (a === 'zoom') return go('#/zoom/' + m.meeting_id);
         if (a === 'remind') return go('#/reminders/' + m.meeting_id);
         if (a === 'del' && !confirm('Delete the meeting of ' + fmtDate(m.date) + '?')) return;
         if (a === 'close' && !confirm('Close this meeting? Leaders can no longer change their reports.')) return;
@@ -838,6 +856,114 @@
           .then(function () { busy(false); toast(a === 'del' ? 'Meeting deleted' : a === 'close' ? 'Meeting closed' : 'Meeting reopened'); render(); }).catch(fail);
       };
     });
+  }
+
+  /* ---------- Zoom (build 13): one Zoom meeting per outreach meeting, a link per center ---------- */
+  var ICON_ZOOM = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></svg>';
+  function zoomWhen(z) {
+    var d = new Date(/Z$|[+-]\d\d:\d\d$/.test(z.start) ? z.start : z.start + 'Z'); if (isNaN(d)) return z.start || '';
+    return d.toLocaleString('en-GB', { timeZone: 'Africa/Monrovia', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' + (z.duration >= 120 ? z.duration / 60 + ' hours' : z.duration + ' min');
+  }
+  /** Warns when another Zoom meeting (outreach, LivingSeed or made in Zoom) is within an hour, then creates or changes it. */
+  function ozCreate(p) {
+    return Api.call('ozConflicts', p).then(function (r) {
+      if (r.conflicts.length && !confirm('Careful: ' + r.conflicts.map(function (x) { return '“' + x.topic + '” on ' + zoomWhen(x); }).join(', and ') +
+        ' is within an hour of this time. One Zoom account hosts one meeting at a time, so they would clash.\n\nCreate the Zoom meeting anyway?')) return false;
+      return Api.call('ozSave', p).then(function () { return true; });
+    });
+  }
+  function viewZoom(el, args) {
+    var id = args[0];
+    paint(el, 'zoom|' + id, function () { return Api.call('ozGet', { meeting_id: id }); }, function (d) {
+      var z = d.zoom, mt = d.meeting, html = '<div class="head"><h1>Zoom</h1></div><p class="muted small">' + h(mt.program) + ' · ' + h(fmtDate(mt.date)) + ' · ' + h(mt.theme) + '</p>';
+      if (!z) {
+        html += '<div class="card">' + (d.can_manage ? (d.linked ? '<p>No Zoom meeting yet. Each center gets its own link.</p>' +
+            '<label class="field">Starts at<input type="time" id="oz-time" value="15:00"></label><label class="field">Length<select id="oz-dur">' + [60, 90, 120, 180, 240].map(function (n) { return '<option value="' + n + '"' + (n === 120 ? ' selected' : '') + '>' + (n < 120 ? n + ' min' : n / 60 + ' hours') + '</option>'; }).join('') + '</select></label>' +
+            '<button class="btn block" id="oz-create">Create the Zoom meeting</button>'
+          : '<p class="error">Zoom needs the link to LivingSeed Meetings and its web app address. An Admin sets it in the Sheet: Outreach Tracker → Sign-in → Link to LivingSeed Meetings.</p>')
+          : '<p class="muted">The coordinator has not set up Zoom for this meeting yet.</p>') + '</div>';
+      } else {
+        html += '<div class="card"><h2>' + h(z.topic) + '</h2><p class="small muted">' + h(zoomWhen(z)) + '<br>Zoom meeting ID ' + h(String(z.id).replace(/(\d{3})(\d{4})(\d+)/, '$1 $2 $3')) + (z.passcode ? ' · passcode ' + h(z.passcode) : '') + '</p>' +
+          '<p class="small"><span class="badge' + (d.done === d.centers.length && d.centers.length ? '' : ' warn') + '">' + d.done + ' of ' + plural(d.centers.length, 'center') + '</span></p>';
+        if (d.can_manage) {
+          html += z.branded ? '<p class="ok-note">✓ Logo and banner added in Zoom. Center leaders can send their links. <button class="linkish" id="oz-unbrand">Undo</button></p>'
+            : '<div class="note-warn"><strong>First: add the logo and banner in Zoom</strong><p class="small">Zoom does not let apps do this. Open the meeting in Zoom, tab Branding, upload the Banner and the Logo, save. Then tap Branding done: center leaders see their task after that.</p>' +
+              '<div class="row-btns"><a class="btn ghost" target="_blank" rel="noopener" href="' + h(z.edit_url) + '">Open in Zoom</a><button class="btn" id="oz-brand">Branding done</button></div></div>';
+          html += '<p class="small muted">Only center links get in: anyone who registers on Zoom\'s own page waits for your approval here, and the waiting room is on.</p>' +
+            '<div class="row-btns"><button class="btn ghost" id="oz-wait">Waiting for approval</button><button class="btn ghost" id="oz-joined">Who joined</button></div><div id="oz-extra"></div>';
+        }
+        html += '</div>';
+      }
+      html += d.centers.map(function (c) {
+        var l = c.link;
+        var out = '<div class="card zc"><div class="head"><div><h2>' + h(c.name) + '</h2></div><span class="badge' + (l ? '' : ' warn') + '">' + (l ? '✓ Link sent' : z ? 'To do' : '') + '</span></div>';
+        if (l) {
+          out += '<p class="small muted">Sent to <strong>' + h(l.email) + '</strong>' + (l.by ? ' by ' + h(l.by) : '') + '</p>';
+          if (l.join_url) {
+            var msg = '*LivingSeed · ' + mt.program + '*\nZoom link for ' + c.name + ' (' + fmtDate(mt.date) + '):\n' + l.join_url + (z ? '\n' + zoomWhen(z) : '') + '\nThis link is for this center only and works on one device at a time.';
+            out += '<div class="row-btns"><input type="text" readonly value="' + h(l.join_url) + '"><button class="btn ghost mini" data-copy="' + h(l.join_url) + '">Copy</button><a class="btn ghost mini" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a></div>';
+          }
+        }
+        if (c.can_fill) {
+          out += '<form class="oz-form" data-c="' + h(c.center_id) + '"' + (l ? ' hidden' : '') + '><label class="field">First name in Zoom<span class="hint">The center</span><input type="text" name="first" value="' + h(c.first) + '" maxlength="64"></label>' +
+            '<label class="field">Last name in Zoom<span class="hint">The program</span><input type="text" name="last" value="' + h(c.last) + '" maxlength="64"></label>' +
+            '<label class="field">Email that receives the link<input type="email" name="email" value="' + h(l ? l.email : '') + '" placeholder="name@gmail.com"></label>' +
+            '<button class="btn block">' + (l ? 'Save and send' : 'Create link') + '</button></form>' +
+            (l ? '<div class="row-btns"><button class="btn quiet mini" data-again="' + h(c.center_id) + '">Send again</button><button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Change email</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Cancel link</button></div>' : '');
+        } else if (!l && z && !z.branded && !d.can_manage) out += '<p class="small muted">The logo and banner are still being added in Zoom. Your task shows on Home when it is ready.</p>';
+        return out + '</div>';
+      }).join('');
+      el.innerHTML = html;
+      var redo = function (msg) { toast(msg); render(); };
+      var cr = $('#oz-create', el); if (cr) cr.onclick = function () {
+        busy(true); ozCreate({ meeting_id: id, start: mt.date + 'T' + ($('#oz-time').value || '15:00'), duration: Number($('#oz-dur').value) })
+          .then(function (made) { busy(false); if (made) redo('Zoom meeting ready'); }).catch(fail);
+      };
+      var br = $('#oz-brand', el); if (br) br.onclick = function () { busy(true); Api.call('ozBrand', { meeting_id: id, on: true }).then(function () { busy(false); redo('Done: center leaders can now send their links'); }).catch(fail); };
+      var ub = $('#oz-unbrand', el); if (ub) ub.onclick = function () { busy(true); Api.call('ozBrand', { meeting_id: id, on: false }).then(function () { busy(false); redo('Branding marked not done'); }).catch(fail); };
+      var wt = $('#oz-wait', el); if (wt) wt.onclick = function () { ozWaiting(id); };
+      var jn = $('#oz-joined', el); if (jn) jn.onclick = function () { ozJoined(id); };
+      $all('[data-copy]', el).forEach(function (b) { b.onclick = function () { if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(function () { toast('Link copied'); }); }; });
+      $all('[data-edit]', el).forEach(function (b) { b.onclick = function () { var f = $('form[data-c="' + b.dataset.edit + '"]', el); f.hidden = !f.hidden; }; });
+      var send = function (cid, email, form) {
+        busy(true);
+        Api.call('ozLink', { meeting_id: id, center_id: cid, email: email, first: form ? form.elements.first.value : undefined, last: form ? form.elements.last.value : undefined })
+          .then(function (r) { busy(false); redo(r.again ? 'Sent again to ' + r.email : 'Link sent to ' + r.email); boot().catch(function () {}); }).catch(fail);
+      };
+      $all('form.oz-form', el).forEach(function (f) { f.onsubmit = function (ev) { ev.preventDefault(); var e = f.elements.email.value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return toast('Enter the email that should receive the link.', true); send(f.dataset.c, e, f); }; });
+      $all('[data-again]', el).forEach(function (b) { b.onclick = function () { var c = d.centers.filter(function (x) { return x.center_id === b.dataset.again; })[0]; send(c.center_id, c.link.email, $('form[data-c="' + c.center_id + '"]', el)); }; });
+      $all('[data-cancel]', el).forEach(function (b) { b.onclick = function () { if (!confirm('Cancel this center\'s Zoom link? It stops working.')) return; busy(true); Api.call('ozCancel', { meeting_id: id, center_id: b.dataset.cancel }).then(function () { busy(false); redo('Link cancelled'); }).catch(fail); }; });
+    });
+  }
+  function ozWaiting(id) {
+    busy(true);
+    Api.call('ozWaiting', { meeting_id: id }).then(function (r) {
+      busy(false);
+      var box = $('#oz-extra'); if (!box) return;
+      box.innerHTML = '<div class="' + (r.waiting.length ? 'note-warn' : 'ok-note') + '"><strong>' + (r.waiting.length ? plural(r.waiting.length, 'person', 'people') + ' waiting for approval' : 'Nobody is waiting') + '</strong>' +
+        '<p class="small">' + (r.waiting.length ? 'They registered on Zoom\'s own page, not through a center link. Approve only people you know.' : 'Everyone came through a center link.') + '</p>' +
+        r.waiting.map(function (x) { return '<div class="row static"><span class="grow"><span class="name">' + h(x.name) + '</span><br><span class="sub">' + h(x.email) + '</span></span>' +
+          '<button class="btn ghost mini" data-ok="' + h(x.id) + '" data-em="' + h(x.email) + '">Approve</button><button class="btn quiet mini danger-t" data-no="' + h(x.id) + '" data-em="' + h(x.email) + '">Reject</button></div>'; }).join('') + '</div>';
+      $all('[data-ok],[data-no]', box).forEach(function (b) {
+        b.onclick = function () {
+          var yes = !!b.dataset.ok; if (!yes && !confirm('Reject ' + b.dataset.em + '? They cannot join.')) return;
+          busy(true); Api.call('ozDecide', { meeting_id: id, reg_id: b.dataset.ok || b.dataset.no, email: b.dataset.em, approve: yes })
+            .then(function () { busy(false); toast(yes ? 'Approved: Zoom emails them the link' : 'Rejected'); ozWaiting(id); }).catch(fail);
+        };
+      });
+    }).catch(fail);
+  }
+  function ozJoined(id) {
+    busy(true);
+    Api.call('ozJoined', { meeting_id: id }).then(function (r) {
+      busy(false);
+      var box = $('#oz-extra'); if (!box) return;
+      if (!r.ended) { box.innerHTML = '<p class="small muted">Zoom gives the list of who joined after the meeting has ended (usually a few minutes later).</p>'; return; }
+      var t = function (iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-GB', { timeZone: 'Africa/Monrovia', hour: '2-digit', minute: '2-digit' }); };
+      box.innerHTML = '<h3>Who joined</h3><p class="small muted">' + r.centers.filter(function (c) { return c.joined; }).length + ' of ' + r.centers.length + ' centers joined' + (r.others.length ? ' · ' + r.others.length + ' without a center link' : '') + '</p><div class="list">' +
+        r.centers.map(function (c) { return '<div class="row static"><span class="grow"><span class="name">' + (c.joined ? '✅ ' : '❌ ') + h(c.center) + '</span><br><span class="sub">' + h(c.email) + '</span></span><span class="sub">' + (c.joined ? 'from ' + t(c.first) + ', ' + c.minutes + ' min' : 'did not join') + '</span></div>'; }).join('') +
+        r.others.map(function (o) { return '<div class="row static"><span class="grow"><span class="name">⚠️ ' + h(o.name) + '</span><br><span class="sub">No center link</span></span><span class="sub">from ' + t(o.first) + ', ' + o.minutes + ' min</span></div>'; }).join('') + '</div>';
+    }).catch(fail);
   }
 
   /* ---------- take attendance ---------- */
@@ -2691,7 +2817,7 @@
   }
   Auth.on('signedIn', start);
   Auth.on('lost', function (err) { $all('dialog').forEach(function (d) { d.close(); }); busy(false); showLogin(err && err.code !== 'AUTH_REQUIRED' ? err.message : ''); });
-  VIEWS = { home: viewHome, meetings: viewMeetings, take: viewTake, followup: viewFollowUp, participants: viewParticipants, people: viewPeople,
+  VIEWS = { zoom: viewZoom, home: viewHome, meetings: viewMeetings, take: viewTake, followup: viewFollowUp, participants: viewParticipants, people: viewPeople,
     centers: viewCenters, stats: viewStats, templates: viewTemplates, tasks: viewTasks, notifications: viewNotifications,
     reminders: viewReminders, reports: viewReports, sync: viewSync, more: viewMore };
   window.addEventListener('hashchange', function () {
