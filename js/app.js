@@ -1027,10 +1027,19 @@
             '<div class="row-btns"><button class="btn ghost" id="oz-wait">Waiting for approval</button><button class="btn ghost" id="oz-joined">Who joined</button></div><div id="oz-extra"></div>';
         }
         html += '</div>';
+        if (d.can_send_all) {
+          var ns = ozIds(d, false).length, sn = ozIds(d, true).length;
+          html += '<div class="card"><h2>Send links</h2><p class="small muted">' + ns + ' not sent yet · ' + sn + ' sent</p>' +
+            '<div class="row-btns"><button class="btn" id="oz-send-all"' + (ns ? '' : ' disabled') + '>Send all not sent yet' + (ns ? ' (' + ns + ')' : '') + '</button>' +
+            '<button class="btn ghost" id="oz-send-again"' + (sn ? '' : ' disabled') + '>Send all again' + (sn ? ' (' + sn + ')' : '') + '</button></div>' +
+            '<p class="small muted">Zoom emails each person their own link. Sending again repeats the same email; Zoom allows only a few repeats to one email in a day.</p><div id="oz-send-out"></div></div>';
+        }
+        if (d.people) html += ozPeopleHtml(d, mt);
       }
       html += d.centers.map(function (c) {
-        var l = c.link;
-        var out = '<div class="card zc"><div class="head"><div><h2>' + h(c.name) + '</h2></div><span class="badge' + (l ? '' : ' warn') + '">' + (l ? '✓ Link sent' : z ? 'To do' : '') + '</span></div>';
+        var l = c.link, sv = c.saved;
+        var out = '<div class="card zc"><div class="head"><div><h2>' + h(c.name) + '</h2></div><span class="badge' + (l ? '' : sv ? ' info' : ' warn') + '">' + (l ? '✓ Link sent' : sv ? 'Not sent yet' : z ? 'To do' : '') + '</span></div>';
+        if (sv) out += '<p class="small muted">Saved for <strong>' + h(sv.email) + '</strong>' + (sv.by ? ' by ' + h(sv.by) : '') + '. ' + (c.can_fill || d.can_send_all ? 'Not sent yet.' : 'The coordinator sends it when the logo and banner are ready.') + '</p>';
         if (l) {
           out += '<p class="small muted">Sent to <strong>' + h(l.email) + '</strong>' + (l.by ? ' by ' + h(l.by) : '') + '</p>';
           if (l.join_url) {
@@ -1038,12 +1047,15 @@
             out += '<div class="row-btns"><input type="text" readonly value="' + h(l.join_url) + '"><button class="btn ghost mini" data-copy="' + h(l.join_url) + '">Copy</button><a class="btn ghost mini" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a></div>';
           }
         }
-        if (c.can_fill) {
-          out += '<form class="oz-form" data-c="' + h(c.center_id) + '"' + (l ? ' hidden' : '') + '><label class="field">First name in Zoom<span class="hint">The center</span><input type="text" name="first" value="' + h(c.first) + '" maxlength="64"></label>' +
+        if (c.can_fill || c.can_save) {
+          out += '<form class="oz-form" data-c="' + h(c.center_id) + '"' + (l || sv ? ' hidden' : '') + '><label class="field">First name in Zoom<span class="hint">The center</span><input type="text" name="first" value="' + h(c.first) + '" maxlength="64"></label>' +
             '<label class="field">Last name in Zoom<span class="hint">The venue (the center\'s location)</span><input type="text" name="last" value="' + h(c.last) + '" maxlength="64" placeholder="Where the center meets"></label>' +
-            '<label class="field">Email that receives the link<input type="email" name="email" value="' + h(l ? l.email : '') + '" placeholder="name@gmail.com"></label>' +
-            '<button class="btn block">' + (l ? 'Save and send' : 'Create link') + '</button></form>' +
-            (l ? '<div class="row-btns"><button class="btn quiet mini" data-again="' + h(c.center_id) + '">Send again</button><button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Edit details</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Cancel link</button></div>' : '');
+            '<label class="field">Email that receives the link<input type="email" name="email" value="' + h(l ? l.email : sv ? sv.email : '') + '" placeholder="name@gmail.com"></label>' +
+            '<div class="row-btns">' + (l ? '' : '<button type="button" class="btn ghost" data-later="' + h(c.center_id) + '">Save for later</button>') +
+            (c.can_fill ? '<button class="btn">Save and send</button>' : '') + '</div>' +
+            (!c.can_fill ? '<p class="small muted">The coordinator sends the link once the logo and banner are added in Zoom.</p>' : '') + '</form>' +
+            (l ? '<div class="row-btns"><button class="btn quiet mini" data-again="' + h(c.center_id) + '">Send again</button><button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Edit details</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Cancel link</button></div>'
+              : sv ? '<div class="row-btns">' + (c.can_fill ? '<button class="btn quiet mini" data-sendnow="' + h(c.center_id) + '">Send now</button>' : '') + '<button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Edit details</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Remove</button></div>' : '');
         } else if (!l && z && !z.branded && !d.can_manage) out += '<p class="small muted">The logo and banner are still being added in Zoom. Your task shows on Home when it is ready.</p>';
         return out + '</div>';
       }).join('');
@@ -1066,8 +1078,113 @@
       };
       $all('form.oz-form', el).forEach(function (f) { f.onsubmit = function (ev) { ev.preventDefault(); var e = f.elements.email.value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return toast('Enter the email that should receive the link.', true); send(f.dataset.c, e, f); }; });
       $all('[data-again]', el).forEach(function (b) { b.onclick = function () { var c = d.centers.filter(function (x) { return x.center_id === b.dataset.again; })[0]; send(c.center_id, c.link.email, $('form[data-c="' + c.center_id + '"]', el)); }; });
-      $all('[data-cancel]', el).forEach(function (b) { b.onclick = function () { if (!confirm('Cancel this center\'s Zoom link? It stops working.')) return; busy(true); Api.call('ozCancel', { meeting_id: id, center_id: b.dataset.cancel }).then(function () { busy(false); redo('Link cancelled'); }).catch(fail); }; });
+      $all('[data-sendnow]', el).forEach(function (b) { b.onclick = function () { var c = d.centers.filter(function (x) { return x.center_id === b.dataset.sendnow; })[0]; send(c.center_id, c.saved.email, $('form[data-c="' + c.center_id + '"]', el)); }; });
+      $all('[data-later]', el).forEach(function (b) {
+        b.onclick = function () {
+          var f = $('form[data-c="' + b.dataset.later + '"]', el), e = f.elements.email.value.trim();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return toast('Enter the email that should receive the link.', true);
+          busy(true);
+          Api.call('ozLink', { meeting_id: id, center_id: b.dataset.later, email: e, first: f.elements.first.value, last: f.elements.last.value, later: true })
+            .then(function () { busy(false); redo('Saved. Not sent yet.'); boot().catch(function () {}); }).catch(fail);
+        };
+      });
+      var sa = $('#oz-send-all', el); if (sa) sa.onclick = function () { ozSendAll(id, d, false); };
+      var sg = $('#oz-send-again', el); if (sg) sg.onclick = function () { ozSendAll(id, d, true); };
+      if (d.people) wireOzPeople(el, id, redo);
+      $all('[data-cancel]', el).forEach(function (b) { b.onclick = function () { if (!confirm('Remove this center\'s Zoom link or saved email? A sent link stops working.')) return; busy(true); Api.call('ozCancel', { meeting_id: id, center_id: b.dataset.cancel }).then(function () { busy(false); redo('Link cancelled'); }).catch(fail); }; });
     });
+  }
+  /** Link ids to send: the saved ones, or again = those already sent. Centers and people together. */
+  function ozIds(d, again) {
+    var out = [];
+    d.centers.forEach(function (c) { var x = again ? c.link : c.saved; if (x && x.link_id) out.push(x.link_id); });
+    (d.people || []).forEach(function (p) { if (again ? p.sent : !p.sent) out.push(p.id); });
+    return out;
+  }
+  function ozPersonForm(p) {
+    p = p || {};
+    var k = h(p.id || 'new');
+    return '<form class="oz-pform" data-p="' + k + '"' + (p.id ? ' hidden' : '') + '><div class="two"><label class="field">First name<input type="text" name="first" value="' + h(p.first || '') + '" maxlength="64"></label>' +
+      '<label class="field">Last name<input type="text" name="last" value="' + h(p.last || '') + '" maxlength="64"></label></div>' +
+      '<label class="field">What they are<span class="hint">Optional, e.g. Speaker, National team</span><input type="text" name="label" value="' + h(p.label || '') + '" maxlength="40"></label>' +
+      '<label class="field">Email that receives the link<input type="email" name="email" value="' + h(p.email || '') + '" placeholder="name@gmail.com"></label>' +
+      '<div class="row-btns">' + (p.sent ? '' : '<button type="button" class="btn ghost" data-psave="' + k + '" data-later="1">Save for later</button>') +
+      '<button type="button" class="btn" data-psave="' + k + '" data-later="0">Save and send</button></div></form>';
+  }
+  function ozPeopleHtml(d, mt) {
+    return '<h3>People (not a center)</h3><p class="small muted">A speaker, the national team or a guest: each gets their own link. Center leaders do not see this list.</p>' +
+      d.people.map(function (p) {
+        var nm = (p.first + ' ' + p.last).trim(), body = '';
+        if (p.sent) {
+          var msg = '*LivingSeed · ' + mt.program + '*\nYour Zoom link, ' + p.first + ' (' + fmtDate(mt.date) + '):\n' + p.join_url + '\nThis link is for you only and works on one device at a time.';
+          body = '<p class="small muted">Sent to <strong>' + h(p.email) + '</strong></p><div class="row-btns"><input type="text" readonly value="' + h(p.join_url) + '"><button class="btn ghost mini" data-copy="' + h(p.join_url) + '">Copy</button>' +
+            '<a class="btn ghost mini" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a></div>' +
+            '<div class="row-btns"><button class="btn quiet mini" data-psend="' + h(p.id) + '" data-again="1">Send again</button><button class="btn quiet mini" data-pedit="' + h(p.id) + '">Edit details</button><button class="btn quiet mini danger-t" data-pcancel="' + h(p.id) + '">Cancel link</button></div>';
+        } else body = '<p class="small muted">Saved for <strong>' + h(p.email) + '</strong>. Not sent yet.</p>' +
+          '<div class="row-btns"><button class="btn quiet mini" data-psend="' + h(p.id) + '" data-again="0">Send now</button><button class="btn quiet mini" data-pedit="' + h(p.id) + '">Edit details</button><button class="btn quiet mini danger-t" data-pcancel="' + h(p.id) + '">Remove</button></div>';
+        return '<div class="card zc"><div class="head"><div><h2>' + h(nm) + '</h2>' + (p.label ? '<p class="small muted">' + h(p.label) + '</p>' : '') + '</div><span class="badge' + (p.sent ? '' : ' info') + '">' + (p.sent ? '✓ Link sent' : 'Not sent yet') + '</span></div>' + body + ozPersonForm(p) + '</div>';
+      }).join('') +
+      '<div class="card zc"><h2>Add a person</h2>' + ozPersonForm(null) + '</div>' +
+      '<button type="button" class="btn quiet block" id="oz-copy-people">Copy people from the last meeting</button>';
+  }
+  function wireOzPeople(el, id, redo) {
+    $all('[data-pedit]', el).forEach(function (b) { b.onclick = function () { var f = $('form[data-p="' + b.dataset.pedit + '"]', el); f.hidden = !f.hidden; }; });
+    $all('[data-psave]', el).forEach(function (b) {
+      b.onclick = function () {
+        var f = $('form[data-p="' + b.dataset.psave + '"]', el), v = f.elements, later = b.dataset.later === '1';
+        if (!v.first.value.trim()) return toast('Give the person\'s first name.', true);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.value.trim())) return toast('Enter the email that should receive the link.', true);
+        busy(true);
+        Api.call('ozPerson', { meeting_id: id, id: b.dataset.psave === 'new' ? '' : b.dataset.psave, first: v.first.value, last: v.last.value, label: v.label.value, email: v.email.value, later: later })
+          .then(function (r) { busy(false); redo(r.saved ? 'Saved. Not sent yet.' : 'Link sent to ' + r.email); }).catch(fail);
+      };
+    });
+    $all('[data-psend]', el).forEach(function (b) {
+      b.onclick = function () {
+        var again = b.dataset.again === '1'; busy(true);
+        Api.call('ozSendBatch', { meeting_id: id, ids: [b.dataset.psend], again: again }).then(function (r) {
+          busy(false); var x = r.results[0] || {};
+          if (!x.ok) return toast(x.error || 'Not sent', true);
+          redo((again ? 'Sent again to ' : 'Link sent to ') + x.email);
+        }).catch(fail);
+      };
+    });
+    $all('[data-pcancel]', el).forEach(function (b) {
+      b.onclick = function () {
+        if (!confirm('Remove this person\'s Zoom link? If it was sent, it stops working.')) return;
+        busy(true); Api.call('ozPersonCancel', { meeting_id: id, id: b.dataset.pcancel }).then(function () { busy(false); redo('Removed'); }).catch(fail);
+      };
+    });
+    var cp = $('#oz-copy-people', el);
+    if (cp) cp.onclick = function () {
+      busy(true);
+      Api.call('ozCopyPeople', { meeting_id: id }).then(function (r) { busy(false); redo(r.copied ? r.copied + ' copied from ' + r.from + '. Not sent yet.' : 'No new people to copy from earlier meetings.'); }).catch(fail);
+    };
+  }
+  /** Sends the links in small groups, showing how far it has got. */
+  function ozSendAll(id, d, again) {
+    var ids = ozIds(d, again), total = ids.length, ok = 0, bad = [];
+    if (!total) return toast('Nothing to send.', true);
+    if (!again && d.zoom && !d.zoom.branded && !confirm('The logo and banner are not marked done yet, so the emails go out without them. Send now anyway?')) return;
+    if (again && !confirm('Send the same link email again to ' + plural(total, 'person', 'people') + '?')) return;
+    var box = $('#oz-send-out');
+    var step = function () {
+      if (!ids.length) {
+        busy(false);
+        if (box) box.innerHTML = '<div class="' + (bad.length ? 'note-warn' : 'ok-note') + '"><strong>' + ok + ' of ' + total + ' sent</strong>' +
+          bad.map(function (x) { return '<p class="small">' + h(x.name) + (x.email ? ' (' + h(x.email) + ')' : '') + ': ' + h(x.error) + '</p>'; }).join('') + '</div>';
+        toast(ok + ' of ' + total + ' sent', !!bad.length);
+        setTimeout(function () { if (route().page === 'zoom') render(); }, bad.length ? 2500 : 600);
+        return;
+      }
+      busy(true); var bx = $('.busy'); if (bx) bx.setAttribute('data-msg', 'Sending ' + (ok + bad.length) + ' of ' + total + '…');
+      if (box) box.innerHTML = '<p class="small muted">Sending ' + (ok + bad.length) + ' of ' + total + '…</p>';
+      Api.call('ozSendBatch', { meeting_id: id, ids: ids.splice(0, 6), again: again }).then(function (r) {
+        r.results.forEach(function (x) { if (x.ok) ok++; else bad.push(x); });
+        step();
+      }).catch(fail);
+    };
+    step();
   }
   function ozWaiting(id) {
     busy(true);
@@ -1094,7 +1211,7 @@
       var box = $('#oz-extra'); if (!box) return;
       if (!r.ended) { box.innerHTML = '<p class="small muted">Zoom gives the list of who joined after the meeting has ended (usually a few minutes later).</p>'; return; }
       var t = function (iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-GB', { timeZone: 'Africa/Monrovia', hour: '2-digit', minute: '2-digit' }); };
-      box.innerHTML = '<h3>Who joined</h3><p class="small muted">' + r.centers.filter(function (c) { return c.joined; }).length + ' of ' + r.centers.length + ' centers joined' + (r.others.length ? ' · ' + r.others.length + ' without a center link' : '') + '</p><div class="list">' +
+      box.innerHTML = '<h3>Who joined</h3><p class="small muted">' + r.centers.filter(function (c) { return c.joined; }).length + ' of ' + r.centers.length + ' links joined' + (r.others.length ? ' · ' + r.others.length + ' without a center link' : '') + '</p><div class="list">' +
         r.centers.map(function (c) { return '<div class="row static"><span class="grow"><span class="name">' + (c.joined ? '✅ ' : '❌ ') + h(c.center) + '</span><br><span class="sub">' + h(c.email) + '</span></span><span class="sub">' + (c.joined ? 'from ' + t(c.first) + ', ' + c.minutes + ' min' : 'did not join') + '</span></div>'; }).join('') +
         r.others.map(function (o) { return '<div class="row static"><span class="grow"><span class="name">⚠️ ' + h(o.name) + '</span><br><span class="sub">No center link</span></span><span class="sub">from ' + t(o.first) + ', ' + o.minutes + ' min</span></div>'; }).join('') + '</div>';
     }).catch(fail);
@@ -2669,7 +2786,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.3 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.4 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;

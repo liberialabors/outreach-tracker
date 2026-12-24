@@ -569,3 +569,5 @@ input[type=date] { min-width: 0; width: 100%; }
 .mfigs span { font-size: .74rem; color: var(--muted); }
 .open-m { display: block; margin-top: 12px; font-weight: 650; font-size: .9rem; color: var(--forest); text-decoration: none; }
 .open-m:hover { text-decoration: underline; }
+.badge.info { background: var(--sprout); color: var(--forest); }
+.oz-pform { margin-top: 8px; }
