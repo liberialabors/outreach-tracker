@@ -571,3 +571,7 @@ input[type=date] { min-width: 0; width: 100%; }
 .open-m:hover { text-decoration: underline; }
 .badge.info { background: var(--sprout); color: var(--forest); }
 .oz-pform { margin-top: 8px; }
+.zarow { padding: 0; overflow: hidden; }
+.zarow > .row { width: 100%; border: 0; background: none; padding: 12px 14px; text-align: left; }
+.zadet { padding: 0 14px 12px; border-top: 1px solid var(--line); }
+.za-form { margin-top: 8px; }
