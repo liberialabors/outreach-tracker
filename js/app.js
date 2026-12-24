@@ -275,20 +275,37 @@
     t.push(['more', 'More']);
     return t.slice(0, 6);
   }
-  /** Pages that exist without a tab of their own, and the tab that lights up for them. */
-  /** On a laptop the sidebar lists every menu, so More is only needed for the account and settings. */
-  function sideItems(tabs) {
+  /** The parts of the app, in groups: Home tiles and the laptop side menu use the same list. Each person gets only what their role allows. */
+  function menuGroups() {
+    var g = [
+      ['Meetings and children', [
+        ['meetings', 'Meetings', 'Outreach meetings, attendance and Zoom', true],
+        ['followup', 'Follow-up', 'Absent children, first-timers, birthdays', me.can.record || jobsOf('followup').length > 0],
+        ['participants', 'Children', 'Every child, their details and history', me.can.record || jobsOf('children').length > 0]]],
+      ['Work', [
+        ['tasks', 'Tasks', me.can.assign_tasks ? 'Hand a job to someone in your team' : 'Jobs handed to you', true],
+        ['stats', 'Statistics', 'Attendance, decisions, centers compared', true],
+        ['reports', 'Combined report', 'For a meeting or a month, to share or print', me.can.reports],
+        ['sync', 'Sync and download', 'Saves made offline' + (me.can.export_data ? ', Excel file' : ''), true]]],
+      ['Team and setup', [
+        ['people', 'Team', me.can.manage_users ? 'Add people, reset PINs, switch access' : 'The people of your center', me.can.manage_users || me.user.role === 'ASSISTANT'],
+        ['centers', 'Programs and centers', 'Add, rename, venues', me.can.manage_centers],
+        ['reminders', 'Reminders', 'Report reminders by email, WhatsApp or SMS', me.can.remind],
+        ['templates', 'Message templates', 'Texts for WhatsApp and SMS follow-up', me.can.record || jobsOf('followup').length > 0]]]
+    ];
+    return g.map(function (x) { return { title: x[0], items: x[1].filter(function (i) { return i[3]; }) }; }).filter(function (x) { return x.items.length; });
+  }
+  /** Laptop side menu: the groups after the main tabs, without repeating what the tabs already show. */
+  function sideGroups(tabs) {
     var has = {}; tabs.forEach(function (t) { has[t[0]] = true; });
-    return [
-      ['tasks', 'Tasks', true],
-      ['reports', 'Combined report', me.can.reports],
-      ['stats', 'Statistics', true],
-      ['reminders', 'Reminders', me.can.remind],
-      ['sync', 'Sync and download file', true],
-      ['people', 'Team', me.can.manage_users || me.user.role === 'ASSISTANT'],
-      ['templates', 'Message templates', me.can.record || jobsOf('followup').length > 0],
-      ['centers', 'Centers', me.can.manage_centers]
-    ].filter(function (x) { return x[2] && !has[x[0]]; });
+    return menuGroups().map(function (x) { return { title: x.title, items: x.items.filter(function (i) { return !has[i[0]]; }) }; }).filter(function (x) { return x.items.length; });
+  }
+  function homeTiles() {
+    return menuGroups().map(function (x) {
+      return '<h3 class="nt-h">' + h(x.title) + '</h3><div class="navtiles">' + x.items.map(function (i) {
+        return '<a class="nt" href="#/' + i[0] + '"><span class="nt-ic">' + (ICON[i[0]] || '') + '</span><span class="nt-t">' + h(i[1]) + '</span><span class="nt-s">' + h(i[2]) + '</span></a>';
+      }).join('') + '</div>';
+    }).join('');
   }
   var EXTRA = { zoom: 'meetings', centers: 'more', take: 'meetings', people: 'more', stats: 'more', templates: 'more', tasks: 'more', reminders: 'more', notifications: 'home', reports: 'more', sync: 'more' };
   var VIEWS = {};
@@ -320,9 +337,10 @@
       '<nav class="tabs" aria-label="Main">' + r.tabs.filter(function (t) { return t[0] !== 'more'; }).map(function (t) {
         return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === r.tab ? ' aria-current="page"' : '') + '>' + ICON[t[0]] + '<span>' + t[1] + '</span></a>';
       }).join('') +
-      sideItems(r.tabs).map(function (t, i) {
-        return (i === 0 ? '<span class="side-sep side-only" aria-hidden="true"></span>' : '') +
-          '<a class="tab side-only' + (r.tab === 'more' && r.page === t[0] ? ' cur-side' : '') + '" href="#/' + t[0] + '">' + ICON[t[0]] + '<span>' + t[1] + '</span></a>';
+      sideGroups(r.tabs).map(function (gr) {
+        return '<span class="side-h side-only">' + h(gr.title) + '</span>' + gr.items.map(function (t) {
+          return '<a class="tab side-only' + (r.tab === 'more' && r.page === t[0] ? ' cur-side' : '') + '" href="#/' + t[0] + '">' + ICON[t[0]] + '<span>' + h(t[1]) + '</span></a>';
+        }).join('');
       }).join('') +
       '<a class="tab tab-more' + (r.tab === 'more' ? ' cur-phone' : '') + (r.page === 'more' ? ' cur-side' : '') + '" href="#/more">' +
         '<span class="phone-only">' + ICON.more + '</span><span class="side-only">' + ICON.account + '</span>' +
@@ -517,7 +535,7 @@
     }
     var others = (H.tasks || []).filter(function (t) { return !t.kind; });
     if (others.length) html += '<div class="head"><h3>Other tasks</h3><a class="small" href="#/tasks">All tasks</a></div><div class="list">' + others.slice(0, 4).map(taskRow).join('') + '</div>';
-    html += '<div id="home-meeting"></div>';
+    html += homeTiles() + '<div id="home-meeting"></div>';
     var last = H.stats ? H.stats.trend : [];
     if (last && last.length) html += '<section class="card"><h2>Attendance, last ' + last.length + (last.length === 1 ? ' meeting' : ' meetings') + '</h2>' +
       barChart({ id: 'home-trend', labels: last.map(function (b) { return shortDate(b.date); }), full: last.map(function (b) { return fmtDate(b.date); }),
@@ -749,7 +767,7 @@
         fields.map(function (f) { return '<option value="' + h(f.id) + '"' + (c && c.hub_field === f.id ? ' selected' : '') + '>' + h(path(f.id)) + '</option>'; }).join('') + '</select></label>';
     var d = sheet(c ? 'Edit center' : 'New center in ' + programName(programId),
       '<label class="field">Center name<input type="text" name="name" value="' + h(c ? c.name : '') + '" required></label>' +
-      '<label class="field">Location<input type="text" name="location" value="' + h(c ? c.location : '') + '"></label>' + hubBox +
+      '<label class="field">Location (venue)<span class="hint">Where the center meets, e.g. the church. It is the last name of the center in Zoom.</span><input type="text" name="location" value="' + h(c ? c.location : '') + '" placeholder="e.g. Bethel AME Church"></label>' + hubBox +
       (c ? statusButton('center', c, c.center_id, 'center') : ''),
       c ? 'Save' : 'Add center', function (form) {
         var f = form.elements, pl = { center_id: c ? c.center_id : undefined, program_id: programId, name: f.name.value, location: f.location.value };
@@ -906,10 +924,10 @@
         }
         if (c.can_fill) {
           out += '<form class="oz-form" data-c="' + h(c.center_id) + '"' + (l ? ' hidden' : '') + '><label class="field">First name in Zoom<span class="hint">The center</span><input type="text" name="first" value="' + h(c.first) + '" maxlength="64"></label>' +
-            '<label class="field">Last name in Zoom<span class="hint">The program</span><input type="text" name="last" value="' + h(c.last) + '" maxlength="64"></label>' +
+            '<label class="field">Last name in Zoom<span class="hint">The venue (the center\'s location)</span><input type="text" name="last" value="' + h(c.last) + '" maxlength="64" placeholder="Where the center meets"></label>' +
             '<label class="field">Email that receives the link<input type="email" name="email" value="' + h(l ? l.email : '') + '" placeholder="name@gmail.com"></label>' +
             '<button class="btn block">' + (l ? 'Save and send' : 'Create link') + '</button></form>' +
-            (l ? '<div class="row-btns"><button class="btn quiet mini" data-again="' + h(c.center_id) + '">Send again</button><button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Change email</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Cancel link</button></div>' : '');
+            (l ? '<div class="row-btns"><button class="btn quiet mini" data-again="' + h(c.center_id) + '">Send again</button><button class="btn quiet mini" data-edit="' + h(c.center_id) + '">Edit details</button><button class="btn quiet mini danger-t" data-cancel="' + h(c.center_id) + '">Cancel link</button></div>' : '');
         } else if (!l && z && !z.branded && !d.can_manage) out += '<p class="small muted">The logo and banner are still being added in Zoom. Your task shows on Home when it is ready.</p>';
         return out + '</div>';
       }).join('');
@@ -2523,16 +2541,7 @@
         h(ROLE[me.user.role]) + (me.user.email ? ' · ' + h(me.user.email) : me.user.phone ? ' · ' + h(me.user.phone) : '') + '</span></span></button>' +
         (Auth.usesMeetings() ? '<a class="row ls-back" href="' + h(Auth.loginUrl()) + '"><span class="grow"><span class="name">Back to LivingSeed Meetings</span><br><span class="sub">Same sign-in, no PIN needed</span></span><span aria-hidden="true">›</span></a>'
           : me.linked ? '<a class="row ls-back" href="' + h(Auth.loginUrl()) + '#/account"><span class="grow"><span class="name">My LivingSeed account</span><br><span class="sub">Name, phone, PIN, sign out on all phones</span></span><span aria-hidden="true">›</span></a>' : '') + '</div>' +
-      '<h3>Work</h3><div class="list">' +
-        '<a class="row" href="#/tasks"><span class="grow"><span class="name">Tasks</span><br><span class="sub">' + (me.can.assign_tasks ? 'Hand a report, follow-up or children to someone in your team' : 'Jobs handed to you') + '</span></span></a>' +
-        (me.can.reports ? '<a class="row" href="#/reports"><span class="grow"><span class="name">Combined report</span><br><span class="sub">For a meeting or a month: WhatsApp version and print</span></span></a>' : '') +
-        '<a class="row" href="#/sync"><span class="grow"><span class="name">Sync and download file</span><br><span class="sub">' + (Sync.waiting() + Sync.failed() ? (Sync.waiting() + Sync.failed()) + ' not sent yet' : 'Saves made offline') + (me.can.export_data ? ', and your records as an Excel file' : '') + '</span></span></a>' +
-        (me.can.remind ? '<a class="row" href="#/reminders"><span class="grow"><span class="name">Reminders</span><br><span class="sub">Report reminders by email, WhatsApp or SMS</span></span></a>' : '') +
-        (me.can.record ? '<a class="row" href="#/stats"><span class="grow"><span class="name">Statistics</span><br><span class="sub">Attendance, decisions, centers compared</span></span></a>' : '') +
-        (me.can.manage_users || me.user.role === 'ASSISTANT' ? '<a class="row" href="#/people"><span class="grow"><span class="name">Team</span><br><span class="sub">' + (me.can.manage_users ? 'Add people, reset PINs, switch access' : 'The people of your center') + '</span></span></a>' : '') +
-        (me.can.record ? '<a class="row" href="#/templates"><span class="grow"><span class="name">Message templates</span><br><span class="sub">Texts for WhatsApp and SMS follow-up</span></span></a>' : '') +
-        (me.can.manage_centers ? '<a class="row" href="#/centers"><span class="grow"><span class="name">Programs and centers</span><br><span class="sub">Add, rename or switch off</span></span></a>' : '') +
-      '</div>' +
+      '<p class="small muted" style="margin:10px 2px 0">Tasks, statistics, reports, team and setup are on the Home screen.</p>' +
       (me.can.settings ? '<h3>Admin</h3><div class="list">' +
         '<button type="button" class="row" id="settings"><span class="grow"><span class="name">System settings</span><br><span class="sub">Name, sign-in, reminders</span></span></button>' +
         '<button type="button" class="row" id="shares"><span class="grow"><span class="name">Sharing between programs</span><br><span class="sub">Let one program see another\'s figures</span></span></button></div>' : '') +
@@ -2540,7 +2549,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 12.0 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.2 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
