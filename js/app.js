@@ -266,6 +266,31 @@
     });
     return out;
   }
+  /* ---------- programs (build 13.2): each program has its own pages, never mixed ---------- */
+  var PROG_KEY = 'ot.prog|';
+  function myPrograms() { return me.programs.filter(function (p) { return p.status === 'active'; }); }
+  function multiProg() { return myPrograms().length > 1; }
+  function curProg() {
+    var ps = myPrograms();
+    if (ps.length <= 1) return ps.length ? ps[0].program_id : '';
+    var v = ''; try { v = localStorage.getItem(PROG_KEY + me.user.user_id) || ''; } catch (e) { /* private mode */ }
+    return ps.some(function (p) { return p.program_id === v; }) ? v : '';
+  }
+  function setProg(pid) {
+    try { if (pid) localStorage.setItem(PROG_KEY + me.user.user_id, pid); else localStorage.removeItem(PROG_KEY + me.user.user_id); } catch (e) { /* ignore */ }
+  }
+  function centerProg(cid) {
+    var c = me.centers.filter(function (x) { return x.center_id === cid; })[0];
+    if (c) return c.program_id;
+    var j = (me.jobs || []).filter(function (x) { return x.center_id === cid; })[0];
+    return j ? j.program_id : '';
+  }
+  /** True when this belongs to the program being viewed (always true for people with one program). */
+  function inProg(pid) { return !multiProg() || !pid || pid === curProg(); }
+  function inProgCenter(cid) { return inProg(centerProg(cid)); }
+  function progCenters() { return me.centers.filter(function (c) { return inProg(c.program_id); }); }
+  /** Pages that show one program's data: with several programs and none chosen, Home asks which. */
+  var NEEDS_PROG = { meetings: 1, followup: 1, participants: 1, stats: 1, reports: 1, reminders: 1, templates: 1, centers: 1, people: 1 };
   function tabsFor() {
     var t = [['home', 'Home'], ['meetings', 'Meetings']];
     if (me.can.record || jobsOf('followup').length) t.push(['followup', 'Follow-up']);
@@ -307,10 +332,11 @@
       }).join('') + '</div>';
     }).join('');
   }
-  var EXTRA = { zoom: 'meetings', centers: 'more', take: 'meetings', people: 'more', stats: 'more', templates: 'more', tasks: 'more', reminders: 'more', notifications: 'home', reports: 'more', sync: 'more' };
+  var EXTRA = { meeting: 'meetings', zoom: 'meetings', centers: 'more', take: 'meetings', people: 'more', stats: 'more', templates: 'more', tasks: 'more', reminders: 'more', notifications: 'home', reports: 'more', sync: 'more' };
   var VIEWS = {};
   var leaveGuard = null;          // set by a screen with unsaved changes; returns true if it is fine to leave
   var currentHash = '';
+  var needProgToast = false;
   function route() {
     var parts = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
     var tabs = tabsFor(), page = parts[0];
@@ -318,8 +344,9 @@
       (page === 'centers' && me.can.manage_centers) || (page === 'take' && (me.can.record || jobsOf('report').length)) ||
       (page === 'people' && (me.can.manage_users || me.user.role === 'ASSISTANT')) ||
       page === 'stats' || (page === 'reports' && me.can.reports) || page === 'sync' || (page === 'templates' && (me.can.record || jobsOf('followup').length)) || page === 'tasks' || page === 'notifications' ||
-      (page === 'reminders' && me.can.remind) || page === 'zoom';
+      (page === 'reminders' && me.can.remind) || page === 'zoom' || page === 'meeting';
     if (!allowed) { page = 'home'; parts = ['home']; }
+    if (NEEDS_PROG[page] && multiProg() && !curProg()) { page = 'home'; parts = ['home']; needProgToast = true; }
     var tab = tabs.some(function (t) { return t[0] === page; }) ? page : (EXTRA[page] || page);
     return { page: page, args: parts.slice(1), tab: tab, tabs: tabs };
   }
@@ -333,6 +360,7 @@
       '<button type="button" class="help-btn" aria-label="Help for this screen">' + ICON.help + '</button>' +
       '<a class="bell" href="#/notifications" aria-label="Notifications' + (me.unread ? ', ' + me.unread + ' new' : '') + '">' + ICON.bell +
       (me.unread ? '<span class="dotn">' + (me.unread > 9 ? '9+' : me.unread) + '</span>' : '') + '</a></header>' +
+      (multiProg() && curProg() ? '<div class="prog-bar"><span class="pb-l">Program</span><strong>' + h(programName(curProg())) + '</strong><button type="button" class="pb-sw" id="prog-switch">Switch program</button></div>' : '') +
       '<main id="view"></main>' +
       '<nav class="tabs" aria-label="Main">' + r.tabs.filter(function (t) { return t[0] !== 'more'; }).map(function (t) {
         return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === r.tab ? ' aria-current="page"' : '') + '>' + ICON[t[0]] + '<span>' + t[1] + '</span></a>';
@@ -349,6 +377,8 @@
     document.title = 'Outreach Tracker';
     syncPill();
     $('.help-btn').onclick = function () { showHelp(r.page); };
+    var ps = $('#prog-switch'); if (ps) ps.onclick = function () { setProg(''); go('#/home'); };
+    if (needProgToast) { needProgToast = false; setTimeout(function () { toast('Choose a program first.'); }, 50); }
     VIEWS[r.page]($('#view'), r.args);
     window.scrollTo(0, 0);
     maybeTour(r.page);
@@ -499,7 +529,7 @@
       cards.push(statCard(tm.decisions, 'Decisions', 'This month', '#/stats'));
       cards.push(statCard(tm.absentees, 'Absent', 'At least once this month', me.can.record || jobsOf('followup').length ? '#/followup' : '', tm.absentees ? 'warn' : ''));
     }
-    if (H.stats && H.stats.active_children !== undefined) cards.push(statCard(H.stats.active_children, 'Active children', 'In ' + (me.centers.length === 1 ? 'your center' : plural(me.centers.filter(function (c) { return c.status === 'active'; }).length, 'center')), me.can.record ? '#/participants' : '#/stats'));
+    if (H.stats && H.stats.active_children !== undefined) cards.push(statCard(H.stats.active_children, 'Active children', 'In ' + (progCenters().length === 1 ? 'your center' : plural(progCenters().filter(function (c) { return c.status === 'active'; }).length, 'center')), me.can.record ? '#/participants' : '#/stats'));
     if (H.stats && H.stats.retention) cards.push(statCard(H.stats.retention.pct + '%', 'Came back', H.stats.retention.returned + ' of ' + H.stats.retention.first_timers + ' first-timers, 6 months', '#/stats'));
     if (H.followups) cards.push(statCard(H.followups.count, 'Need a follow-up', H.followups.birthdays ? plural(H.followups.birthdays, 'birthday') + ' coming' : 'Calls and visits to make', '#/followup', H.followups.count ? 'warn' : ''));
     var m = (H.meetings || []).filter(function (x) { return x.date <= today; })[0];
@@ -509,12 +539,52 @@
     }
     return cards.length ? '<div class="stats-cards">' + cards.join('') + '</div>' : '';
   }
+  /** Home data of the program being viewed: its own figures, meetings and to-dos. */
+  function progHome() {
+    var H = homeData || {}, pid = curProg();
+    if (!multiProg() || !pid) return H;
+    var P = (H.programs || {})[pid] || {};
+    return Object.assign({}, H, {
+      stats: P.stats || null, followups: H.followups ? (P.followups || { count: 0, birthdays: 0 }) : null,
+      to_complete: H.to_complete ? (P.to_complete || { count: 0 }) : null,
+      meetings: (H.meetings || []).filter(function (m) { return m.program_id === pid; }),
+      zoom_todo: (H.zoom_todo || []).filter(function (t) { return !t.program_id || t.program_id === pid; }),
+      tasks: (H.tasks || []).filter(function (t) { return !t.center_id || inProgCenter(t.center_id); })
+    });
+  }
+  /** Several programs and none chosen: one card per program, and a brief look at all of them together. */
+  function viewPrograms(el) {
+    var H = homeData || {}, today = me.today || new Date().toISOString().slice(0, 10), first = me.user.name.split(' ')[0];
+    var cards = myPrograms().map(function (p) {
+      var P = (H.programs || {})[p.program_id] || {}, st = P.stats || {}, tm = st.this_month || {};
+      var cs = me.centers.filter(function (c) { return c.program_id === p.program_id && c.status === 'active'; });
+      var m = (H.meetings || []).filter(function (x) { return x.program_id === p.program_id && x.date <= today; })[0];
+      var nx = (H.meetings || []).filter(function (x) { return x.program_id === p.program_id && x.date > today; }).pop();
+      var rep = m ? m.centers.filter(function (c) { return c.state === 'submitted'; }).length : 0;
+      return '<button type="button" class="pcard" data-prog="' + h(p.program_id) + '"><span class="pc-top"><span class="pc-n">' + h(p.name) + '</span><span class="pc-go" aria-hidden="true">›</span></span>' +
+        '<span class="pc-figs"><span><b>' + (tm.present || 0) + '</b>present this month</span><span><b>' + (st.active_children || 0) + '</b>children</span><span><b>' + cs.length + '</b>' + (cs.length === 1 ? 'center' : 'centers') + '</span></span>' +
+        '<span class="pc-m">' + (m ? 'Latest meeting ' + h(shortDate(m.date)) + ': ' + rep + ' of ' + m.centers.length + ' reported' : 'No meeting held yet') +
+        (nx ? ' · next ' + h(shortDate(nx.date)) : '') + (P.followups && P.followups.count ? ' · ' + plural(P.followups.count, 'follow-up') : '') + '</span></button>';
+    }).join('');
+    var all = H.stats && H.stats.this_month;
+    var html = '<section class="band">' + (Auth.usesMeetings() ? '<a class="ls-link" href="' + h(Auth.loginUrl()) + '">‹ LivingSeed Meetings</a>' : '') +
+      '<h1>Hello, ' + h(first) + '</h1><p class="sub">' + h(ROLE[me.user.role]) + ' · choose a program</p></section>' + serverOldHtml() +
+      '<div class="pcards">' + cards + '</div>' +
+      (all ? '<div class="allp"><span class="allp-h">All programs, ' + h(new Date(today.slice(0, 7) + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })) + '</span>' +
+        '<span><b>' + all.present + '</b> present</span><span><b>' + all.first_timers + '</b> first-timers</span><span><b>' + all.decisions + '</b> decisions</span>' +
+        '<span><b>' + (H.stats.active_children || 0) + '</b> children</span></div>' : '');
+    if ((me.jobs || []).length) html += '<h3>Handed to you</h3>' + me.jobs.map(jobCard).join('');
+    el.innerHTML = html;
+    wireJobs(el);
+    $all('[data-prog]', el).forEach(function (b) { b.onclick = function () { setProg(b.dataset.prog); go('#/home'); }; });
+  }
   function viewHome(el) {
-    var first = me.user.name.split(' ')[0], H = homeData || {}, today = me.today || new Date().toISOString().slice(0, 10);
+    if (multiProg() && !curProg()) return viewPrograms(el);
+    var first = me.user.name.split(' ')[0], H = progHome(), today = me.today || new Date().toISOString().slice(0, 10);
     var tm = H.stats && H.stats.this_month;
     var monthName = new Date(today.slice(0, 7) + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
     var html =
-      '<section class="band">' + (Auth.usesMeetings() ? '<a class="ls-link" href="' + h(Auth.loginUrl()) + '">‹ LivingSeed Meetings</a>' : '') + '<h1>Hello, ' + h(first) + '</h1><p class="sub">' + h(ROLE[me.user.role]) + (me.scope.all ? ', all programs' : '') + '</p>' +
+      '<section class="band">' + (Auth.usesMeetings() ? '<a class="ls-link" href="' + h(Auth.loginUrl()) + '">‹ LivingSeed Meetings</a>' : '') + '<h1>Hello, ' + h(first) + '</h1><p class="sub">' + h(ROLE[me.user.role]) + (multiProg() ? ' · ' + h(programName(curProg())) : me.scope.all ? ', all programs' : '') + '</p>' +
       (tm ? '<p class="month">' + h(monthName) + ' so far, ' + plural(tm.reports, 'report') + '</p>' : '') + '</section>' +
       serverOldHtml() + homeCards(H, today);
     if (Auth.isShared()) html += '<div class="card alert-card"><span class="grow"><strong>Borrowed phone</strong><br><span class="small">You will be signed out when you close the app. Tap More, then Sign out, when you finish.</span></span></div>';
@@ -527,7 +597,8 @@
       html += '<a class="card alert-card zoom-todo" href="#/zoom/' + h(t.meeting_id) + '"><span class="zic">' + ICON_ZOOM + '</span><span class="grow"><strong>Zoom link for ' + h(t.name.replace(/\d{4}-\d{2}-\d{2}$/, function (d) { return fmtDate(d); })) + '</strong>' +
         '<br><span class="small">' + t.done + ' of ' + plural(t.centers, 'center') + ' done. Fill in the email that receives your center\'s link.</span></span><span aria-hidden="true">›</span></a>';
     });
-    if ((me.jobs || []).length) html += '<h3>Handed to you</h3>' + me.jobs.map(jobCard).join('');
+    var myJobs = (me.jobs || []).filter(function (j) { return inProg(j.program_id); });
+    if (myJobs.length) html += '<h3>Handed to you</h3>' + myJobs.map(jobCard).join('');
     if (!H.stats && H.followups && (H.followups.count || H.followups.birthdays)) {
       var n = H.followups.count, b = H.followups.birthdays;
       html += '<a class="card alert-card" href="#/followup"><span class="grow"><strong>' + (n ? n + (n === 1 ? ' child needs' : ' children need') + ' a follow-up' : 'Follow-up') + '</strong>' +
@@ -571,6 +642,9 @@
   /* ---------- people ---------- */
   function viewPeople(el) {
     paint(el, 'users', function () { return Api.call('listUsers'); }, function (list) {
+      if (multiProg()) list = list.filter(function (u) {
+        return u.role === 'SUPER_ADMIN' || u.role === 'ADMIN' || u.program_ids.indexOf(curProg()) !== -1 || u.center_ids.some(function (c) { return centerProg(c) === curProg(); });
+      });
       users = list.sort(function (a, b) { return ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.name.localeCompare(b.name); });
       el.innerHTML = '<a href="#/more" class="small">‹ More</a><div class="head"><h1>Team</h1></div>' +
         '<p class="muted small">' + (me.can.manage_users ? 'Tap a name to see the person. You can change only the people you manage; others at your level are shown read-only.' : 'Your center\'s team, and others at your level. Tap a name to call or WhatsApp.') + '</p>' +
@@ -655,8 +729,8 @@
   }
 
   function userForm(u) {
-    var roles = me.assignable_roles, centers = me.centers.filter(function (c) { return c.status === 'active' || (u && u.center_ids.indexOf(c.center_id) !== -1); });
-    var fullPrograms = me.programs.filter(function (p) { return me.scope.full_program_ids.indexOf(p.program_id) !== -1; });
+    var roles = me.assignable_roles, centers = me.centers.filter(function (c) { return (inProg(c.program_id) || (u && u.center_ids.indexOf(c.center_id) !== -1)) && c.status === 'active' || (u && u.center_ids.indexOf(c.center_id) !== -1); });
+    var fullPrograms = me.programs.filter(function (p) { return me.scope.full_program_ids.indexOf(p.program_id) !== -1 && (inProg(p.program_id) || (u && u.program_ids.indexOf(p.program_id) !== -1)); });
     var v = u || { name: '', email: '', phone: '', role: roles.indexOf('LEADER') !== -1 ? 'LEADER' : roles[0], center_ids: [], program_ids: [], allow_pin: false };
     var body =
       '<label class="field">Full name<input type="text" name="name" value="' + h(v.name) + '" autocomplete="off" required></label>' +
@@ -708,7 +782,7 @@
   /* ---------- centers ---------- */
   function viewCenters(el) {
     el.innerHTML = '<a href="#/more" class="small">‹ More</a><div class="head"><h1>Programs and centers</h1>' + (me.can.manage_programs ? '<button class="btn ghost mini" id="add-program">+ Program</button>' : '') + '</div>' +
-      (me.programs.length ? me.programs.map(function (p) {
+      (me.programs.length ? me.programs.filter(function (p) { return inProg(p.program_id) || p.status !== 'active'; }).map(function (p) {
         var cs = me.centers.filter(function (c) { return c.program_id === p.program_id; });
         var full = me.scope.full_program_ids.indexOf(p.program_id) !== -1;
         return '<section><div class="head" style="margin:8px 0"><div><h2>' + h(p.name) + '</h2>' + (p.status !== 'active' ? '<span class="badge off">Switched off</span>' : '') + '</div><div>' +
@@ -791,7 +865,7 @@
   function meetingCard(m, compact) {
     var canTake = me.can.record && (m.status !== 'closed' || ['SUPER_ADMIN', 'ADMIN', 'COORDINATOR'].indexOf(me.user.role) !== -1);
     return '<div class="card meeting" data-meeting="' + h(m.meeting_id) + '">' +
-      '<div class="head"><div><p class="small muted">' + h(fmtDate(m.date)) + (me.programs.length > 1 ? ' · ' + h(programName(m.program_id)) : '') + '</p>' +
+      '<div class="head"><div><p class="small muted">' + h(fmtDate(m.date)) + (me.programs.length > 1 && !multiProg() ? ' · ' + h(programName(m.program_id)) : '') + '</p>' +
       '<h2>' + h(m.theme) + '</h2>' + (m.scripture ? '<p class="small muted">' + h(m.scripture) + '</p>' : '') + '</div>' +
       (m.status === 'closed' ? '<span class="badge off">Closed</span>' : '') +
       (!compact && (m.can_manage || ['COORDINATOR', 'LEADER'].indexOf(me.user.role) !== -1) ? '<button type="button" class="btn quiet mini" data-zoom>Zoom</button>' : '') +
@@ -807,7 +881,7 @@
       }).join('') + '</div>' : '<p class="muted small">No centers of yours take part in this meeting.</p>') +
       (!compact && me.can.reports && m.date <= (me.today || '9') && m.centers.some(function (c) { return c.state === 'submitted'; }) ?
         '<a class="btn quiet block" href="#/reports/' + h(m.meeting_id) + '" style="margin-top:12px">Combined report</a>' : '') +
-      '</div>';
+      '<a class="open-m" href="#/meeting/' + h(m.meeting_id) + '">Open this meeting <span aria-hidden="true">›</span></a></div>';
   }
   function wireMeetingCards(el, meetings) {
     $all('.meeting', el).forEach(function (card) {
@@ -819,6 +893,7 @@
   }
   function viewMeetings(el) {
     paint(el, 'meetings', function () { return Api.call('listMeetings'); }, function (r) {
+      r = { meetings: r.meetings.filter(function (m) { return inProg(m.program_id); }) };
       el.innerHTML = '<div class="head"><h1>Meetings</h1></div>' +
         '<p class="muted small">' + (me.can.record ? 'Tap a center to take or correct its attendance.' : 'Which centers have reported.') + '</p>' +
         (r.meetings.length ? r.meetings.map(function (m) { return meetingCard(m, false); }).join('')
@@ -829,7 +904,7 @@
     });
   }
   function meetingForm(m) {
-    var progs = me.programs.filter(function (p) { return p.status === 'active' && (me.scope.all || me.scope.full_program_ids.indexOf(p.program_id) !== -1); });
+    var progs = me.programs.filter(function (p) { return p.status === 'active' && inProg(p.program_id) && (me.scope.all || me.scope.full_program_ids.indexOf(p.program_id) !== -1); });
     if (!m && !progs.length) { toast('No program of yours can take a meeting.', true); return; }
     sheet(m ? 'Edit meeting' : 'New meeting',
       (!m && progs.length > 1 ? '<label class="field">Program<select name="program">' + progs.map(function (p) { return '<option value="' + h(p.program_id) + '">' + h(p.name) + '</option>'; }).join('') + '</select></label>' : '') +
@@ -873,6 +948,47 @@
         (a === 'del' ? Api.call('deleteMeeting', { meeting_id: m.meeting_id }) : Api.call('setMeetingStatus', { meeting_id: m.meeting_id, status: a === 'close' ? 'closed' : 'open' }))
           .then(function () { busy(false); toast(a === 'del' ? 'Meeting deleted' : a === 'close' ? 'Meeting closed' : 'Meeting reopened'); render(); }).catch(fail);
       };
+    });
+  }
+
+  /* ---------- one meeting (build 13.2): its figures, each center, what is missing ---------- */
+  function viewMeeting(el, args) {
+    var id = args[0], today = me.today || new Date().toISOString().slice(0, 10);
+    paint(el, 'meetings', function () { return Api.call('listMeetings'); }, function (r) {
+      var m = r.meetings.filter(function (x) { return x.meeting_id === id; })[0];
+      if (!m) { el.innerHTML = '<a href="#/meetings" class="small">‹ Meetings</a><div class="card"><p class="muted">This meeting is not in your list.</p></div>'; return; }
+      if (multiProg() && m.program_id !== curProg()) { setProg(m.program_id); render(); return; }
+      var sub = m.centers.filter(function (c) { return c.state === 'submitted'; }), missing = m.centers.filter(function (c) { return c.state !== 'submitted'; });
+      var present = sub.reduce(function (a, c) { return a + c.total_present; }, 0), ft = sub.reduce(function (a, c) { return a + c.total_first_timers; }, 0);
+      var past = m.date <= today;
+      el.innerHTML = '<a href="#/meetings" class="small">‹ Meetings</a>' +
+        '<div><p class="small muted">' + h(fmtDate(m.date)) + ' · ' + h(programName(m.program_id)) + '</p><h1>' + h(m.theme) + '</h1>' +
+        (m.scripture ? '<p class="muted">' + h(m.scripture) + '</p>' : '') + (m.status === 'closed' ? '<p><span class="badge off">Closed</span></p>' : '') + '</div>' +
+        '<div class="mfigs"><div><b>' + present + '</b><span>present, ' + (present - ft) + ' returning</span></div><div><b>' + ft + '</b><span>first-timers</span></div>' +
+          '<div id="m-dec"><b>–</b><span>decisions</span></div>' +
+          '<div><b>' + sub.length + '/' + m.centers.length + '</b><span>centers reported</span></div></div>' +
+        (!past ? '<p class="small muted">This meeting is on ' + h(fmtDate(m.date)) + '. Figures appear as centers submit.</p>' : '') +
+        '<section class="card"><h2>Centers</h2><div class="list">' + (m.centers.length ? m.centers.map(function (c) {
+          var handed = jobsOf('report').some(function (j) { return j.meeting_id === m.meeting_id && j.center_id === c.center_id; });
+          var st = STATE[c.state] || STATE.none, tap = me.can.record || handed;
+          return '<' + (tap ? 'button type="button"' : 'div') + ' class="row' + (tap ? '' : ' static') + '" data-take="' + h(c.center_id) + '"><span class="grow"><span class="name">' + h(c.name) + '</span>' +
+            (c.state !== 'none' ? '<br><span class="sub">' + c.total_present + ' present' + (c.total_first_timers ? ' · ' + c.total_first_timers + ' new' : '') + '</span>' : '') + '</span>' +
+            '<span class="badge ' + st[1] + '">' + h(c.state === 'none' && tap ? 'Take attendance' : st[0]) + '</span></' + (tap ? 'button' : 'div') + '>';
+        }).join('') : '<p class="muted small">No center takes part.</p>') + '</div>' +
+        (missing.length && past ? '<p class="small" style="margin-top:10px"><strong>Not submitted:</strong> ' + h(missing.map(function (c) { return c.name; }).join(', ')) + '</p>' : '') + '</section>' +
+        '<div class="stack">' +
+          (missing.length && past && me.can.remind ? '<a class="btn ghost block" href="#/reminders/' + h(m.meeting_id) + '">Send a reminder to the others</a>' : '') +
+          (me.can.reports && past && sub.length ? '<a class="btn block" href="#/reports/' + h(m.meeting_id) + '">Combined report</a>' : '') +
+          (m.can_manage || ['COORDINATOR', 'LEADER'].indexOf(me.user.role) !== -1 ? '<a class="btn quiet block" href="#/zoom/' + h(m.meeting_id) + '">Zoom</a>' : '') +
+          (m.can_manage ? '<button type="button" class="btn quiet block" id="m-manage">Manage this meeting</button>' : '') + '</div>';
+      $all('button[data-take]', el).forEach(function (b) { b.onclick = function () { go('#/take/' + m.meeting_id + '/' + b.dataset.take); }; });
+      var mg = $('#m-manage', el); if (mg) mg.onclick = function () { meetingActions(m); };
+      if (me.can.reports && sub.length) Api.call('report', { meeting_id: m.meeting_id }).then(function (rp) {
+        var box = $('#m-dec', el); if (!box) return;
+        box.innerHTML = '<b>' + rp.totals.decisions + '</b><span>decisions</span>';
+        if (rp.totals.decisions) box.title = kindsText(rp.totals.decision_kinds);
+      }).catch(function () {});
+      else { var bx = $('#m-dec', el); if (bx) bx.remove(); }
     });
   }
 
@@ -1202,7 +1318,7 @@
   function recordCenters(kind) { return jobCenters(kind || 'children'); }
   function viewParticipants(el, args) {
     if (args && args[0] === 'incomplete') { pState.show = 'incomplete'; history.replaceState(null, '', '#/participants'); }
-    var centers = recordCenters('children');
+    var centers = recordCenters('children').filter(function (c) { return inProg(c.program_id); });
     if (!pState.center || !centers.some(function (c) { return c.center_id === pState.center; })) pState.center = centers.length ? centers[0].center_id : '';
     if (!centers.length) { el.innerHTML = '<h1>Children</h1><div class="card empty">No active center is assigned to you.</div>'; return; }
     paint(el, 'participants|' + pState.center, function () { return Api.call('listParticipants', { center_id: pState.center }); }, function (r) {
@@ -1406,7 +1522,7 @@
       rows: rows.slice(1).map(function (r) { var o = {}; map.forEach(function (k, i) { if (k) o[k] = String(r[i] === undefined ? '' : r[i]).trim(); }); return o; }) };
   }
   /** The app needs Code.gs of this build or newer. An older server is reported on Home and blocks the import. */
-  var SERVER_BUILD = 11.1;
+  var SERVER_BUILD = 11.1;   // 13.3 works with an older server too, but per-program Home figures need build 13.3
   function serverOld() { return !(me && me.build && parseFloat(me.build) >= SERVER_BUILD); }
   function serverOldHtml() {
     if (!serverOld()) return '';
@@ -1646,20 +1762,21 @@
   function firstName(n) { return String(n || '').trim().split(/\s+/)[0]; }
 
   function viewFollowUp(el) {
-    var centers = recordCenters('followup');
+    var centers = recordCenters('followup').filter(function (c) { return inProg(c.program_id); });
     if (fState.center && !centers.some(function (c) { return c.center_id === fState.center; })) fState.center = '';
     paint(el, 'followups|' + fState.center, function () { return Promise.all([Api.call('followUps', fState.center ? { center_id: fState.center } : {}), loadTemplates()]); }, function (res) {
       // Contacts logged on this phone and not sent yet are already off the list.
       var waitingLogs = Sync.items().filter(function (q) { return q.action === 'logFollowUp'; }).map(function (q) { return q.payload; });
       var f = res[0], items = f.items.filter(function (x) {
+        if (!inProgCenter(x.center_id)) return false;
         return !waitingLogs.some(function (w) { return w.participant_id === x.participant_id && (w.session_id === x.session_id || w.reason === x.reasons[0]); });
       }), counts = { all: items.length };
-      f = Object.assign({}, f, { birthdays: f.birthdays.filter(function (b) { return !waitingLogs.some(function (w) { return w.participant_id === b.participant_id && w.reason === 'birthday'; }); }) });
+      f = Object.assign({}, f, { birthdays: f.birthdays.filter(function (b) { return inProgCenter(b.center_id) && !waitingLogs.some(function (w) { return w.participant_id === b.participant_id && w.reason === 'birthday'; }); }) });
       items.forEach(function (x) { x.reasons.forEach(function (r) { counts[r] = (counts[r] || 0) + 1; }); });
       if (fState.reason !== 'all' && !counts[fState.reason]) fState.reason = 'all';
       el.innerHTML = '<h1>Follow-up</h1>' +
         '<p class="muted small">Children to call or message after the latest meeting of each center. Log what happened and they leave the list.</p>' +
-        (centers.length > 1 ? '<label class="field" style="margin-top:0">Center<select id="fc"><option value="">All my centers</option>' + centers.map(function (c) {
+        (centers.length > 1 ? '<label class="field" style="margin-top:0">Center<select id="fc"><option value="">' + (multiProg() ? 'All centers of this program' : 'All my centers') + '</option>' + centers.map(function (c) {
           return '<option value="' + h(c.center_id) + '"' + (c.center_id === fState.center ? ' selected' : '') + '>' + h(centerLabel(c)) + '</option>'; }).join('') + '</select></label>' : '') +
         (f.birthdays.length ? '<section class="card"><h2>Birthdays coming up</h2><div class="list">' + f.birthdays.map(function (b) {
           return '<button type="button" class="row" data-bday="' + h(b.participant_id) + '"><span class="avatar">' + h(initials(b.name)) + '</span><span class="grow"><span class="name">' + h(b.name) + '</span><br>' +
@@ -1776,12 +1893,13 @@
   /* ---------- statistics ---------- */
   var sState = { months: 6, program: '', center: '' };
   function viewStats(el) {
+    if (multiProg()) { if (sState.program !== curProg()) sState.center = ''; sState.program = curProg(); }
     paint(el, 'stats|' + sState.months + '|' + sState.program + '|' + sState.center, function () { return Api.call('stats', { months: sState.months, program_id: sState.program || undefined, center_id: sState.center || undefined }); }, function (st) {
       var T = st.totals, avg = T.meetings ? Math.round(T.present * 10 / T.meetings) / 10 : 0, tr = st.trend;
       var progs = st.programs, cents = st.centers.filter(function (c) { return !sState.program || c.program_id === sState.program; });
       el.innerHTML = (me.can.record ? '<a href="#/more" class="small">‹ More</a>' : '') + '<h1>Statistics</h1>' +
         '<div class="seg small-seg">' + [3, 6, 12].map(function (m) { return '<label><input type="radio" name="months" value="' + m + '"' + (sState.months === m ? ' checked' : '') + '><span>' + m + ' months</span></label>'; }).join('') + '</div>' +
-        (progs.length > 1 && !sState.center ? '<label class="field">Program<select id="sp"><option value="">All programs</option>' + progs.map(function (p) {
+        (progs.length > 1 && !sState.center && !multiProg() ? '<label class="field">Program<select id="sp"><option value="">All programs</option>' + progs.map(function (p) {
           return '<option value="' + h(p.program_id) + '"' + (p.program_id === sState.program ? ' selected' : '') + '>' + h(p.name) + '</option>'; }).join('') + '</select></label>' : '') +
         ((cents.length > 1 || sState.center) ? '<label class="field">Center<select id="sc"><option value="">All centers</option>' + cents.map(function (c) {
           return '<option value="' + h(c.center_id) + '"' + (c.center_id === sState.center ? ' selected' : '') + '>' + h(c.name) + '</option>'; }).join('') + '</select></label>' : '') +
@@ -1805,7 +1923,7 @@
               (c.retention ? c.retention.pct + '%' : '–') + '</td><td>' + (c.on_time_pct === null ? '–' : c.on_time_pct + '%') + '</td><td>' +
               (c.task_completion ? c.task_completion.pct + '% (' + c.task_completion.done + '/' + c.task_completion.total + ')' : '–') + '</td></tr>';
           }).join('') + '</tbody></table></div><p class="small muted">Tasks done: tasks of the center due in this period that are marked done.</p></section>' : '') +
-        (st.per_program.length ? '<section class="card"><h2>Programs compared</h2>' + hbars(st.per_program, function (p) { return p.name; }, function (p) { return p.avg_present_per_meeting; }) +
+        (st.per_program.length > 1 && !multiProg() ? '<section class="card"><h2>Programs compared</h2>' + hbars(st.per_program, function (p) { return p.name; }, function (p) { return p.avg_present_per_meeting; }) +
           '<div class="scroll"><table class="data"><thead><tr><th>Program</th><th>Centers</th><th>Meetings</th><th>Avg present</th><th>First-timers</th><th>Decisions</th></tr></thead><tbody>' +
           st.per_program.map(function (p) { return '<tr><td>' + h(p.name) + '</td><td>' + p.centers + '</td><td>' + p.meetings + '</td><td>' + p.avg_present_per_meeting + '</td><td>' + p.first_timers + '</td><td>' + p.decisions + '</td></tr>'; }).join('') +
           '</tbody></table></div></section>' : '') +
@@ -1833,7 +1951,7 @@
     templatesCache = null;
     el.innerHTML = skeleton();
     loadTemplates().then(function (t) {
-      var pids = Object.keys(t.templates);
+      var pids = Object.keys(t.templates).filter(function (p) { return inProg(p); });
       if (!tState.program || pids.indexOf(tState.program) === -1) tState.program = pids[0] || '';
       var set = t.templates[tState.program] || {}, canEdit = t.can_edit.indexOf(tState.program) !== -1;
       el.innerHTML = '<a href="#/more" class="small">‹ More</a><h1>Message templates</h1>' +
@@ -1896,7 +2014,7 @@
   function viewTasks(el, args) {
     if (!me.can.assign_tasks) tkState.view = 'mine';
     paint(el, 'tasks|' + tkState.view, function () { return Api.call('listTasks', { view: tkState.view }); }, function (r) {
-      var tasks = r.tasks, centers = {}, people = {};
+      var tasks = r.tasks.filter(function (t) { return !curProg() || !t.center_id || inProgCenter(t.center_id); }), centers = {}, people = {};
       tasks.forEach(function (t) { if (t.center) centers[t.center_id] = t.center; people[t.assigned_to] = t.assignee; });
       var tracking = tkState.view === 'tracking';
       var shown = tasks.filter(function (t) {
@@ -2068,7 +2186,9 @@
   function fillReminder(text, ctx) { return String(text || '').replace(/\{(\w+)\}/g, function (m, k) { return ctx[k] !== undefined ? ctx[k] : m; }); }
   function viewReminders(el, args) {
     el.innerHTML = skeleton();
-    Api.call('reminderData', args && args[0] ? { meeting_id: args[0] } : {}).then(function (r) {
+    var firstM = ((homeData && homeData.meetings) || []).filter(function (m) { return inProg(m.program_id) && m.date <= (me.today || '9'); })[0];
+    Api.call('reminderData', args && args[0] ? { meeting_id: args[0] } : multiProg() && firstM ? { meeting_id: firstM.meeting_id } : {}).then(function (r) {
+      r.meetings = r.meetings.filter(function (x) { return inProg(x.program_id); });
       var m = r.meeting, missing = r.centers.filter(function (c) { return !c.submitted; });
       var q = r.quota;
       el.innerHTML = '<a href="#/more" class="small">‹ More</a><h1>Reminders</h1>' +
@@ -2239,11 +2359,11 @@
   /** Routes: #/reports (latest), #/reports/<meeting id>, #/reports/month/<yyyy-mm>/<program id> */
   function viewReports(el, args) {
     args = args || [];
-    var payload = args[0] === 'month' ? { month: args[1], program_id: args[2] || undefined } : args[0] ? { meeting_id: args[0] } : null;
+    var payload = args[0] === 'month' ? { month: args[1], program_id: multiProg() ? curProg() : (args[2] || undefined) } : args[0] ? { meeting_id: args[0] } : null;
     if (!payload) {
       // Latest meeting that has at least one report.
-      var ms = ((homeData && homeData.meetings) || []).filter(function (m) { return m.date <= (me.today || '9') && m.centers.some(function (c) { return c.state === 'submitted'; }); });
-      payload = ms.length ? { meeting_id: ms[0].meeting_id } : { month: (me.today || new Date().toISOString()).slice(0, 7) };
+      var ms = ((homeData && homeData.meetings) || []).filter(function (m) { return inProg(m.program_id) && m.date <= (me.today || '9') && m.centers.some(function (c) { return c.state === 'submitted'; }); });
+      payload = ms.length ? { meeting_id: ms[0].meeting_id } : { month: (me.today || new Date().toISOString()).slice(0, 7), program_id: multiProg() ? curProg() : undefined };
     }
     rpState.mode = payload.month ? 'month' : 'meeting';
     paint(el, 'report|' + JSON.stringify(payload), function () { return Api.call('report', payload); }, function (r) { drawReport(el, r, payload); });
@@ -2259,7 +2379,7 @@
       (r.period === 'meeting' ? '<label class="field">Meeting<select id="rmeet">' + r.choices.meetings.map(function (m) {
           return '<option value="' + h(m.meeting_id) + '"' + (m0 && m.meeting_id === m0.meeting_id ? ' selected' : '') + '>' + h(fmtDate(m.date)) + ', ' + h(m.theme) + '</option>'; }).join('') + '</select></label>'
         : '<div class="two"><label class="field">Month<input type="month" id="rmonth" value="' + h(monthVal) + '"></label>' +
-          (r.choices.programs.length > 1 ? '<label class="field">Program<select id="rprog">' + r.choices.programs.map(function (p) {
+          (r.choices.programs.length > 1 && !multiProg() ? '<label class="field">Program<select id="rprog">' + r.choices.programs.map(function (p) {
             return '<option value="' + h(p.program_id) + '"' + (p.program_id === r.program_id ? ' selected' : '') + '>' + h(p.name) + '</option>'; }).join('') + '</select></label>' : '') + '</div>') +
       '<div class="stack" style="margin-top:14px"><button type="button" class="btn block" id="wa">Copy WhatsApp version</button>' +
         '<button type="button" class="btn quiet block" id="print">Print or save as PDF</button></div></div>' +
@@ -2495,12 +2615,12 @@
   var XL_KINDS = [['children', 'Children', 'Names, guardians, phones, consent'], ['meetings', 'Meeting reports', 'One row per center and meeting: present, new, decisions'],
     ['attendance', 'Attendance', 'Who was present at each meeting'], ['decisions', 'Decisions', 'Who made which decision'], ['followups', 'Follow-up log', 'Calls, visits and outcomes']];
   function excelFormHtml() {
-    var cs = me.centers.filter(function (c) { return c.status === 'active'; });
+    var cs = progCenters().filter(function (c) { return c.status === 'active'; });
     return '<h2>Download file</h2><p class="small muted">Your records as an Excel file. Tick what you need: each choice becomes a sheet in the file.</p>' +
       '<form id="xl-form" novalidate><fieldset class="checks">' + XL_KINDS.map(function (k, i) {
         return '<label class="check"><input type="checkbox" name="what" value="' + k[0] + '"' + (i === 0 ? ' checked' : '') + '><span><strong>' + k[1] + '</strong><br><span class="small muted">' + k[2] + '</span></span></label>';
       }).join('') + '</fieldset>' +
-      (cs.length > 1 ? '<label class="field">Center<select name="center"><option value="">All my centers</option>' + cs.map(function (c) { return '<option value="' + h(c.center_id) + '">' + h(centerLabel(c)) + '</option>'; }).join('') + '</select></label>' : '') +
+      (cs.length > 1 ? '<label class="field">Center<select name="center"><option value="">' + (multiProg() ? 'All centers of this program' : 'All my centers') + '</option>' + cs.map(function (c) { return '<option value="' + h(c.center_id) + '">' + h(multiProg() ? c.name : centerLabel(c)) + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="field">Period<span class="hint">Applies to meetings, attendance, decisions and follow-ups. Children are always the full list.</span><select name="period">' +
         '<option value="all">Everything</option><option value="month">This month</option><option value="3m">Last 3 months</option><option value="year">This year</option><option value="custom">Choose dates</option></select></label>' +
       '<div class="two" id="xl-dates" hidden><label class="field">From<input type="date" name="from"></label><label class="field">To<input type="date" name="to"></label></div>' +
@@ -2525,7 +2645,7 @@
       if (!navigator.onLine) { err.textContent = 'Downloading needs internet. Try again when you are online.'; return; }
       var pd = f.period.value === 'custom' ? { from: f.from.value, to: f.to.value } : periodDates(f.period.value);
       var btn = $('#xl-go', form); btn.disabled = true;
-      Api.call('exportData', { what: what, center_id: f.center ? f.center.value || undefined : undefined, from: pd.from || undefined, to: pd.to || undefined }).then(function (r) {
+      Api.call('exportData', { what: what, program_id: multiProg() ? curProg() : undefined, center_id: f.center ? f.center.value || undefined : undefined, from: pd.from || undefined, to: pd.to || undefined }).then(function (r) {
         var url = URL.createObjectURL(window.Xlsx.build(r.sheets));
         var a = document.createElement('a'); a.href = url; a.download = r.filename; document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
@@ -2549,7 +2669,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.2 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.3 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
@@ -2826,7 +2946,7 @@
   }
   Auth.on('signedIn', start);
   Auth.on('lost', function (err) { $all('dialog').forEach(function (d) { d.close(); }); busy(false); showLogin(err && err.code !== 'AUTH_REQUIRED' ? err.message : ''); });
-  VIEWS = { zoom: viewZoom, home: viewHome, meetings: viewMeetings, take: viewTake, followup: viewFollowUp, participants: viewParticipants, people: viewPeople,
+  VIEWS = { meeting: viewMeeting, zoom: viewZoom, home: viewHome, meetings: viewMeetings, take: viewTake, followup: viewFollowUp, participants: viewParticipants, people: viewPeople,
     centers: viewCenters, stats: viewStats, templates: viewTemplates, tasks: viewTasks, notifications: viewNotifications,
     reminders: viewReminders, reports: viewReports, sync: viewSync, more: viewMore };
   window.addEventListener('hashchange', function () {
