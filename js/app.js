@@ -2952,7 +2952,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.7 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.7.1 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
@@ -3209,15 +3209,28 @@
   window.addEventListener('hashchange', function () { var t = $('.tour'); if (t) t.remove(); });
 
   /* ---------- start ---------- */
-  /** 13.7: a round arrow brings you back to the top once you have scrolled down a long screen. */
+  /** 13.7.1: on the right. Home shows "More below" while there is more to see; after scrolling down, a round arrow goes back up. */
   (function () {
     var b = document.createElement('button');
-    b.type = 'button'; b.id = 'totop'; b.setAttribute('aria-label', 'Back to the top');
-    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-    b.onclick = function () { window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    b.type = 'button'; b.id = 'totop';
+    var UP = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>', DOWN = '<span>More below</span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
+    var mode = '';
+    b.onclick = function () {
+      if (mode === 'down') window.scrollBy({ top: Math.round(window.innerHeight * 0.6), behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
     document.body.appendChild(b);
-    var tick = function () { b.classList.toggle('show', window.scrollY > 360); };
-    window.addEventListener('scroll', tick, { passive: true }); window.addEventListener('hashchange', function () { setTimeout(tick, 50); });
+    var tick = function () {
+      var y = window.scrollY, left = document.documentElement.scrollHeight - y - window.innerHeight;
+      var fab = document.querySelector('.fab'), home = !!me && (function () { try { return route().page === 'home'; } catch (e) { return false; } })();
+      var m = y > 360 ? 'up' : home && left > 120 ? 'down' : '';
+      if (m !== mode) { mode = m; b.innerHTML = m === 'down' ? DOWN : UP; b.setAttribute('aria-label', m === 'down' ? 'More below' : 'Back to the top'); }
+      b.classList.toggle('show', !!m); b.classList.toggle('pill', m === 'down');
+      b.classList.toggle('over-fab', !!(fab && fab.getClientRects().length));
+    };
+    window.addEventListener('scroll', tick, { passive: true }); window.addEventListener('resize', tick);
+    window.addEventListener('hashchange', function () { setTimeout(tick, 50); });
+    if (window.ResizeObserver) new ResizeObserver(tick).observe(document.body); else setInterval(tick, 1000);
   })();
 
   function start() {

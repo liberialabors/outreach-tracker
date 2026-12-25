@@ -590,11 +590,17 @@ input[type=date] { min-width: 0; width: 100%; }
 @media (prefers-reduced-motion: reduce) { #netbar i { animation-duration: 3s; } .spin-s { animation-duration: 2s; } }
 @media (prefers-color-scheme: dark) { .zic { background: #2d6fd0; } }
 
-/* 13.7: back to the top */
-#totop { position: fixed; left: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 6; width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line);
-  background: var(--card); color: var(--forest-ink); box-shadow: var(--shadow); display: grid; place-content: center; cursor: pointer;
+/* 13.7.1: "More below" on Home, back to the top everywhere (right side, above any + button) */
+#totop { position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 7; min-width: 48px; height: 48px; padding: 0; border-radius: 24px; border: 1px solid var(--line);
+  background: var(--card); color: var(--forest-ink); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; font: inherit; font-weight: 650; font-size: .9rem;
   opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s, transform .2s; }
 #totop.show { opacity: 1; transform: none; pointer-events: auto; }
-#totop svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-@media (min-width: 900px) { #totop { left: 252px; bottom: 24px; } }
+#totop.pill { padding: 0 14px 0 16px; background: var(--forest); color: #fff; border-color: transparent; }
+#totop.pill svg { animation: nudge 1.4s ease-in-out infinite; }
+@keyframes nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+#totop.over-fab { bottom: calc(142px + env(safe-area-inset-bottom)); }
+#totop svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 900px) { #totop { right: 24px; bottom: 24px; } #totop.over-fab { bottom: 92px; } }
+@media (prefers-color-scheme: dark) { #totop.pill { background: var(--leaf); color: #0b1f12; } }
+@media (prefers-reduced-motion: reduce) { #totop.pill svg { animation: none; } }
 @media print { #totop { display: none !important; } }
