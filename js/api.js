@@ -16,7 +16,7 @@
 
   /** call('listUsers') → data. opts.open = true for the sign-in actions that need no token. */
   /* 13.6: a thin moving bar at the top, and words, while the app talks to the server. */
-  var WRITE = /^(lsSignIn|save|set|delete|issue|import|log|mark|send|add|pin|logout|oz(Save|Brand|Unlink|Link|Cancel|Decide|Person|PersonCancel|CopyPeople|SendBatch|FixReg|CancelReg))/;
+  var WRITE = /^(lsSignIn|merge|unmerge|notSame|save|set|delete|issue|import|log|mark|send|add|pin|logout|oz(Save|Brand|Unlink|Link|Cancel|Decide|Person|PersonCancel|CopyPeople|SendBatch|FixReg|CancelReg))/;
   var running = { read: 0, write: 0 }, barTimer = null;
   function activity() {
     var bar = document.getElementById('netbar');
