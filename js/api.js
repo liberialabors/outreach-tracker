@@ -15,7 +15,25 @@
   }
 
   /** call('listUsers') → data. opts.open = true for the sign-in actions that need no token. */
+  /* 13.6: a thin moving bar at the top, and words, while the app talks to the server. */
+  var WRITE = /^(save|set|delete|issue|import|log|mark|send|add|pin|logout|oz(Save|Brand|Unlink|Link|Cancel|Decide|Person|PersonCancel|CopyPeople|SendBatch|FixReg|CancelReg))/;
+  var running = { read: 0, write: 0 }, barTimer = null;
+  function activity() {
+    var bar = document.getElementById('netbar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'netbar'; bar.setAttribute('role', 'status'); bar.setAttribute('aria-live', 'polite'); bar.innerHTML = '<i></i><span></span>'; document.body.appendChild(bar); }
+    var n = running.read + running.write;
+    clearTimeout(barTimer);
+    if (!n) { bar.className = ''; return; }
+    var show = function () { bar.className = 'on' + (running.write ? ' write' : ''); bar.querySelector('span').textContent = running.write ? 'Saving…' : 'Loading…'; };
+    if (running.write) show(); else barTimer = setTimeout(show, 350);   // quick reads do not flash
+  }
   function call(action, payload, opts) {
+    var kind = WRITE.test(action) ? 'write' : 'read';
+    running[kind]++; activity();
+    var done = function () { running[kind] = Math.max(0, running[kind] - 1); activity(); };
+    return call_(action, payload, opts).then(function (x) { done(); return x; }, function (e) { done(); throw e; });
+  }
+  function call_(action, payload, opts) {
     opts = opts || {};
     var first = opts.open ? Promise.resolve(null) : window.Auth.current();
     return first.then(function (auth) {

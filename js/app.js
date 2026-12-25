@@ -54,9 +54,11 @@
     t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.className = ''; }, bad ? 5000 : 2800);
   }
-  function busy(on) {
+  /** A spinner over the screen while something is saved or done, with words saying what. */
+  function busy(on, msg) {
     var b = $('.busy');
-    if (on && !b) { b = document.createElement('div'); b.className = 'busy'; b.innerHTML = '<div class="spinner"></div>'; document.body.appendChild(b); }
+    if (on && !b) { b = document.createElement('div'); b.className = 'busy'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
+    if (on) b.innerHTML = '<div class="busy-box"><div class="spinner"></div><span>' + h(typeof msg === 'string' ? msg : 'Working…') + '</span></div>';
     if (!on && b) b.remove();
   }
   function initials(name) { return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join(''); }
@@ -84,11 +86,12 @@
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       if (!onSubmit) { d.close(); return; }
-      var btn = $('button[type=submit]', d); btn.disabled = true; err.textContent = '';
+      var btn = $('button[type=submit]', d), label = btn.innerHTML; err.textContent = '';
+      btn.disabled = true; btn.classList.add('is-busy'); btn.innerHTML = '<span class="spin-s" aria-hidden="true"></span>' + h(/add|create|hand/i.test(btn.textContent) ? 'Adding…' : 'Saving…');
       Promise.resolve().then(function () { return onSubmit(form, d); })
         .then(function (keepOpen) { if (!keepOpen) d.close(); })
-        .catch(function (e) { err.textContent = e.message || 'Something went wrong.'; })
-        .then(function () { btn.disabled = false; });
+        .catch(function (e) { err.textContent = e.message || 'Something went wrong.'; err.scrollIntoView({ block: 'nearest' }); })
+        .then(function () { btn.disabled = false; btn.classList.remove('is-busy'); btn.innerHTML = label; });
     });
     d.showModal();
     return d;
@@ -694,8 +697,10 @@
       '<div class="stack" style="margin-top:16px">' +
       '<button type="button" class="btn quiet block" data-a="edit">Edit details</button>' +
       (me.pin_login && u.phone ? '<button type="button" class="btn quiet block" data-a="code">' + (u.pin_set || u.pin_locked ? 'Reset PIN (new setup code)' : 'New setup code') + '</button>' : '') +
-      (u.status === 'active' ? '<button type="button" class="btn danger block" data-a="off">Switch access off</button>'
-        : '<button type="button" class="btn ghost block" data-a="on">Switch access on</button>') + '</div>');
+      (u.status === 'active' ? '<button type="button" class="btn quiet block" data-a="off">Switch access off</button>'
+        : '<button type="button" class="btn ghost block" data-a="on">Switch access on</button>') +
+      '<button type="button" class="btn danger block" data-a="del">Delete this person</button>' +
+      '<p class="small muted">Switching access off keeps the person for later. Deleting removes them for good; their reports and follow-ups stay.</p></div>');
     $all('[data-a]', d).forEach(function (b) {
       b.onclick = function () {
         var a = b.dataset.a; d.close();
@@ -705,8 +710,15 @@
           busy(true);
           return Api.call('issueSetupCode', { user_id: u.user_id }).then(function (r) { busy(false); showCode(u, r.setup_code, r.setup_code_days); render(); }).catch(fail);
         }
+        if (a === 'del') {
+          if (!confirm('Delete ' + u.name + ' for good? They can no longer open the Outreach Tracker, and any job handed to them is cancelled. Reports and follow-ups they made stay.')) return;
+          busy(true, 'Deleting ' + u.name + '…');
+          return Api.call('deleteUser', { user_id: u.user_id }).then(function (r) {
+            var kept = Api.store.get(ckey('users')); if (kept) Api.store.set(ckey('users'), kept.filter(function (x) { return x.user_id !== u.user_id; }));
+            busy(false); toast(u.name + ' deleted' + (r.jobs_cancelled ? ', ' + plural(r.jobs_cancelled, 'job') + ' cancelled' : '')); render(); }).catch(fail);
+        }
         if (a === 'off' && !confirm('Switch off access for ' + u.name + '? They are blocked immediately.')) return;
-        busy(true);
+        busy(true, a === 'on' ? 'Switching access on…' : 'Switching access off…');
         Api.call('setUserStatus', { user_id: u.user_id, status: a === 'on' ? 'active' : 'inactive' })
           .then(function () { busy(false); toast(a === 'on' ? 'Access switched on' : 'Access switched off'); render(); }).catch(fail);
       };
@@ -741,11 +753,12 @@
         fullPrograms.map(function (p) { return '<label class="check"><input type="checkbox" name="program" value="' + h(p.program_id) + '"' + (v.program_ids.indexOf(p.program_id) !== -1 ? ' checked' : '') + '><span><strong>All of ' + h(p.name) + '</strong></span></label>'; }).join('') +
         centers.map(function (c) { return '<label class="check"><input type="checkbox" name="centers" value="' + h(c.center_id) + '"' + (v.center_ids.indexOf(c.center_id) !== -1 ? ' checked' : '') + '><span>' + h(centerLabel(c)) + ' only</span></label>'; }).join('') + '</div>' +
       '<label class="field">Phone number<input type="tel" name="phone" value="' + h(v.phone) + '" inputmode="tel" placeholder="0770 000 000"></label>' +
-      (me.linked ? '<p class="small muted">Use the same phone number or email as in LivingSeed Meetings. They sign in there; their sign-in details are sent from Team in LivingSeed.</p>' : '') +
-      '<label class="field">' + (me.linked ? 'Email' : 'Google email') + '<span class="hint">' + (me.linked ? 'Optional.' : 'Leave empty if they will only use phone + PIN.') + '</span><input type="email" name="email" value="' + h(v.email) + '" autocomplete="off" autocapitalize="none"></label>' +
+      (me.linked ? '<p class="small muted">Give a phone number, an email, or both: the same ones the person uses in LivingSeed Meetings. They sign in there; their sign-in details are sent from Team in LivingSeed.</p>' : '') +
+      '<label class="field">' + (me.linked ? 'Email' : 'Google email') + '<span class="hint">' + (me.linked ? 'Optional when a phone number is given.' : 'Leave empty if they will only use phone + PIN.') + '</span><input type="email" name="email" value="' + h(v.email) + '" autocomplete="off" autocapitalize="none"></label>' +
       (me.pin_login ? '<label class="check"><input type="checkbox" name="allow_pin"' + (v.allow_pin ? ' checked' : '') + '><span><strong>Can sign in with phone number + PIN</strong><br><span class="small muted">For people without Google, or who use a borrowed phone. You get a setup code to give them.</span></span></label>' : '');
     var d = sheet(u ? 'Edit ' + u.name : 'Add a person', body, u ? 'Save' : 'Add person', function (form) {
       var f = form.elements, role = f.role.value, one = role === 'LEADER' || role === 'ASSISTANT', many = role === 'COORDINATOR' || role === 'VIEWER';
+      if (me.linked && !f.phone.value.replace(/\D/g, '') && !f.email.value.trim()) throw new Error('Give a phone number or an email: the same one the person uses in LivingSeed Meetings.');
       var payload = { user_id: u ? u.user_id : undefined, name: f.name.value, phone: f.phone.value, email: f.email.value, role: role,
         allow_pin: !!(f.allow_pin && f.allow_pin.checked),
         center_ids: one ? (f.center.value ? [f.center.value] : []) : many ? $all('[name=centers]:checked', form).map(function (x) { return x.value; }) : [],
@@ -2901,7 +2914,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.5 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.6 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
