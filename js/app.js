@@ -696,6 +696,8 @@
       (u.phone ? '<p class="small muted">' + h(u.phone) + '</p>' : '') + (u.email ? '<p class="small muted">' + h(u.email) + '</p>' : '') +
       '<div class="stack" style="margin-top:16px">' +
       '<button type="button" class="btn quiet block" data-a="edit">Edit details</button>' +
+      (lsShare() && u.status === 'active' ? '<button type="button" class="btn block" data-a="ls">Send sign-in details</button>' +
+        (u.phone ? '<button type="button" class="btn quiet block" data-a="lsnew">New setup code (forgot PIN)</button>' : '') : '') +
       (me.pin_login && u.phone ? '<button type="button" class="btn quiet block" data-a="code">' + (u.pin_set || u.pin_locked ? 'Reset PIN (new setup code)' : 'New setup code') + '</button>' : '') +
       (u.status === 'active' ? '<button type="button" class="btn quiet block" data-a="off">Switch access off</button>'
         : '<button type="button" class="btn ghost block" data-a="on">Switch access on</button>') +
@@ -705,6 +707,11 @@
       b.onclick = function () {
         var a = b.dataset.a; d.close();
         if (a === 'edit') return userForm(u);
+        if (a === 'ls' || a === 'lsnew') {
+          if (a === 'lsnew' && !confirm('Give ' + u.name + ' a new setup code? Their current LivingSeed PIN stops working and they are signed out until they choose a new one.')) return;
+          busy(true, 'Getting sign-in details from LivingSeed…');
+          return Api.call('lsSignIn', { user_id: u.user_id, fresh: a === 'lsnew' }).then(function (r) { busy(false); showLsShare(u, r); }).catch(fail);
+        }
         if (a === 'code') {
           if ((u.pin_set) && !confirm('Reset the PIN for ' + u.name + '? Their current PIN stops working and they are signed out.')) return;
           busy(true);
@@ -723,6 +730,37 @@
           .then(function () { busy(false); toast(a === 'on' ? 'Access switched on' : 'Access switched off'); render(); }).catch(fail);
       };
     });
+  }
+
+  /** 13.7: linked to LivingSeed, the Admin or a program Coordinator sends LivingSeed sign-in details from here. */
+  function lsShare() { return me.linked && (me.user.role === 'SUPER_ADMIN' || me.user.role === 'ADMIN' || me.user.role === 'COORDINATOR'); }
+  function showLsShare(u, r) {
+    if (!r || !r.found) {
+      sheet('Not in LivingSeed yet', '<p>LivingSeed Meetings has nobody with ' + h(u.phone ? 'the phone number ' + u.phone : 'the email ' + u.email) +
+        (u.phone && u.email ? ' or the email ' + h(u.email) : '') + '.</p><p class="small muted" style="margin-top:10px">Ask a LivingSeed leader to add ' + h(u.name) +
+        ' in Team there (role <b>Outreach only</b> is enough), with the same phone number or email. Or check the number here with <b>Edit details</b>.</p>');
+      return;
+    }
+    var url = new URL(Auth.loginUrl(), location.href).href, first = String(u.name).trim().split(' ')[0];
+    var lines = ['LivingSeed sign-in', 'Hello ' + first + ', open ' + url];
+    if (r.setupCode) lines.push('Choose "With my phone number", then "No, first time".', 'Phone: ' + r.phone, 'Setup code: ' + r.setupCode,
+      '(The code works once, for ' + r.setupDays + ' day' + (r.setupDays === 1 ? '' : 's') + '. Then choose your own 6-digit PIN.)');
+    else if (r.phone && r.hasPin) lines.push('Choose "With my phone number", then "Yes", and enter your 6-digit PIN.', 'Phone: ' + r.phone, 'Forgot your PIN? Ask me for a new setup code.');
+    if (r.email) lines.push((r.setupCode || r.hasPin ? 'Or c' : 'C') + 'hoose "With my Google email" and use ' + r.email + '.');
+    lines.push('Then tap Outreach Tracker on the LivingSeed home.');
+    var text = lines.join('\n'), ph = waNumber(r.phone || u.phone);
+    var d = sheet('Send sign-in details',
+      '<p class="muted">For <b>' + h(u.name) + '</b>. You can send this again at any time.</p>' +
+      (r.setupCode ? '<div class="code">' + h(r.setupCode) + '</div><p class="small muted">Setup code, valid ' + r.setupDays + ' more day' + (r.setupDays === 1 ? '' : 's') + '. It stops working once they choose their PIN.</p>'
+        : r.hasPin ? '<p class="ok-note" style="margin-top:10px">They already have a PIN, so no code is needed. If they forgot it, use <b>New setup code</b> on their page.</p>' : '') +
+      '<textarea id="ls-msg" rows="8" style="margin-top:12px;width:100%;font-size:14px">' + h(text) + '</textarea>' +
+      '<div class="stack" style="margin-top:12px">' + (ph ? '<a class="btn block" target="_blank" rel="noopener" href="https://wa.me/' + h(ph) + '?text=' + encodeURIComponent(text) + '">Send by WhatsApp</a>' : '') +
+      (r.phone ? '<a class="btn quiet block" href="sms:' + h(String(r.phone).replace(/[^\d+]/g, '')) + '?body=' + encodeURIComponent(text) + '">Send by SMS</a>' : '') +
+      '<button type="button" class="btn ghost block" data-copy>Copy the message</button></div>');
+    $('[data-copy]', d).onclick = function () {
+      var t = $('#ls-msg', d).value;
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Copied'); }, function () { $('#ls-msg', d).select(); toast('Select the message and copy it.', true); });
+    };
   }
 
   function showCode(u, code, days) {
@@ -2914,7 +2952,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.6 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.7 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
@@ -3171,6 +3209,17 @@
   window.addEventListener('hashchange', function () { var t = $('.tour'); if (t) t.remove(); });
 
   /* ---------- start ---------- */
+  /** 13.7: a round arrow brings you back to the top once you have scrolled down a long screen. */
+  (function () {
+    var b = document.createElement('button');
+    b.type = 'button'; b.id = 'totop'; b.setAttribute('aria-label', 'Back to the top');
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    b.onclick = function () { window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    document.body.appendChild(b);
+    var tick = function () { b.classList.toggle('show', window.scrollY > 360); };
+    window.addEventListener('scroll', tick, { passive: true }); window.addEventListener('hashchange', function () { setTimeout(tick, 50); });
+  })();
+
   function start() {
     if (!Api.configured()) { showSetupNeeded(); return Promise.resolve(); }
     if (!Auth.has()) { showLogin(); return Promise.resolve(); }
