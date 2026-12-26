@@ -609,6 +609,7 @@
     }
     var others = (H.tasks || []).filter(function (t) { return !t.kind; });
     if (others.length) html += '<div class="head"><h3>Other tasks</h3><a class="small" href="#/tasks">All tasks</a></div><div class="list">' + others.slice(0, 4).map(taskRow).join('') + '</div>';
+    if (canRec()) html += '<div id="h-rec"></div>';
     html += homeTiles() + '<div id="home-meeting"></div>';
     var last = H.stats ? H.stats.trend : [];
     if (last && last.length) html += '<section class="card"><h2>Attendance, last ' + last.length + (last.length === 1 ? ' meeting' : ' meetings') + '</h2>' +
@@ -618,6 +619,7 @@
       '<a class="btn ghost block" href="#/stats" style="margin-top:12px">All statistics</a></section>';
     el.innerHTML = html;
     wireJobs(el); wireTaskRows(el); wireCharts(el);
+    if (canRec()) recHome(el);
     var box = $('#home-meeting', el), meetings = H.meetings || [];
     if (!me.programs.length) { box.innerHTML = (me.jobs || []).length ? '' : '<div class="card"><p class="muted">No program or center is assigned to you yet. Ask your coordinator.</p></div>'; return; }
     var open = meetings.filter(function (m) { return m.status !== 'closed'; });
@@ -1031,9 +1033,11 @@
           (missing.length && past && me.can.remind ? '<a class="btn ghost block" href="#/reminders/' + h(m.meeting_id) + '">Send a reminder to the others</a>' : '') +
           (me.can.reports && past && sub.length ? '<a class="btn block" href="#/reports/' + h(m.meeting_id) + '">Combined report</a>' : '') +
           (m.can_manage || ['COORDINATOR', 'LEADER'].indexOf(me.user.role) !== -1 ? '<a class="btn quiet block" href="#/zoom/' + h(m.meeting_id) + '">Zoom</a>' : '') +
-          (m.can_manage ? '<button type="button" class="btn quiet block" id="m-manage">Manage this meeting</button>' : '') + '</div>';
+          (m.can_manage ? '<button type="button" class="btn quiet block" id="m-manage">Manage this meeting</button>' : '') + '</div>' +
+        (canRec() ? '<div id="m-rec"></div>' : '');
       $all('button[data-take]', el).forEach(function (b) { b.onclick = function () { go('#/take/' + m.meeting_id + '/' + b.dataset.take); }; });
       var mg = $('#m-manage', el); if (mg) mg.onclick = function () { meetingActions(m); };
+      if (canRec()) recLoad(el, '#m-rec', m.meeting_id, false);
       if (me.can.reports && sub.length) Api.call('report', { meeting_id: m.meeting_id }).then(function (rp) {
         var box = $('#m-dec', el); if (!box) return;
         box.innerHTML = '<b>' + rp.totals.decisions + '</b><span>decisions</span>';
@@ -1041,6 +1045,53 @@
       }).catch(function () {});
       else { var bx = $('#m-dec', el); if (bx) bx.remove(); }
     });
+  }
+
+  /* ---------- 13.10: the Zoom cloud recording (Admin and program Coordinator) ---------- */
+  function canRec() { return me && ['SUPER_ADMIN', 'ADMIN', 'COORDINATOR'].indexOf(me.user.role) !== -1; }
+  function recSize(n) { n = Number(n || 0); return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : ''; }
+  function recWhen(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { timeZone: 'Africa/Monrovia', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function recLen(m) { return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; }
+  function recCardHtml(id, r, err) {
+    var head = '<section class="card rec"><div class="rec-h"><span class="zic">' + ICON_ZOOM + '</span><h2 class="grow">Recording</h2>';
+    if (err) return head + '</div><p class="note-warn small">' + h(err) + '</p><button type="button" class="btn ghost mini" data-rec-check="' + h(id) + '">Check now</button></section>';
+    if (!r || r.zoom === false) return '';
+    if (r.state === 'ready') return head + '<span class="badge">Ready</span></div>' +
+      '<p class="small muted">' + h([r.parts > 1 ? r.parts + ' parts' : '1 part', r.minutes ? recLen(r.minutes) : '', recSize(r.size), r.found ? 'ready ' + recWhen(r.found) : ''].filter(Boolean).join(' · ')) + '</p>' +
+      '<a class="btn block" target="_blank" rel="noopener" href="' + h(r.url) + '" data-rec-open="' + h(id) + '">Watch the recording</a>' +
+      (r.passcode ? '<div class="rec-pc"><span>Passcode <b>' + h(r.passcode) + '</b></span><button type="button" class="btn ghost mini" data-rec-copy="' + h(r.passcode) + '">Copy passcode</button></div>' : '') +
+      '<button type="button" class="btn quiet mini" data-rec-copy="' + h(r.url) + '" data-t="Link copied">Copy link</button>' +
+      '<p class="small muted" style="margin-top:8px">Only the Admin and the program Coordinator see this. The video stays on Zoom.</p></section>';
+    return head + (r.state === 'processing' ? '<span class="badge warn">Preparing</span>' : '<span class="badge off">None yet</span>') + '</div>' +
+      '<p class="small">' + (r.state === 'processing' ? 'Zoom is still preparing the recording' + (r.parts ? ' (' + plural(r.parts, 'part', 'parts') + ')' : '') + '. It can take a while after recording stops; it shows here when ready.'
+        : 'No recording yet. In Zoom, the host records the part wanted with <b>Record ▸ Record to the Cloud</b> (not “on this computer”). It shows here once Zoom has prepared it.') + '</p>' +
+      '<div class="actions"><button type="button" class="btn ghost mini" data-rec-check="' + h(id) + '">Check now</button>' + (r.checked ? '<span class="small muted">Checked ' + h(recWhen(r.checked)) + '</span>' : '') + '</div></section>';
+  }
+  function recLoad(el, sel, id, now, btn) {
+    var box = $(sel, el); if (!box) return;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin-s"></span> Asking Zoom…'; }
+    Api.call('ozRecording', { meeting_id: id, now: !!now }).then(function (r) {
+      if (r.state === 'ready' && !(recCache.list || []).some(function (x) { return x.meeting_id === id && x.state === 'ready'; })) recCache.at = 0;
+      box.innerHTML = recCardHtml(id, r); wireRec(box, el, sel);
+      if (btn && r.state !== 'ready') toast(r.state === 'processing' ? 'Zoom is still preparing it' : 'No recording yet');
+    }).catch(function (e) { box.innerHTML = recCardHtml(id, null, e.message); wireRec(box, el, sel); });
+  }
+  function wireRec(box, el, sel) {
+    $all('[data-rec-check]', box).forEach(function (b) { b.onclick = function () { recLoad(el, sel, b.dataset.recCheck, true, b); }; });
+    $all('[data-rec-open]', box).forEach(function (a) { a.addEventListener('click', function () { Api.call('ozRecOpened', { meeting_id: a.dataset.recOpen }).catch(function () {}); }); });
+    $all('[data-rec-copy]', box).forEach(function (b) { b.onclick = function () { copyText(b.dataset.recCopy, b.dataset.t || 'Passcode copied'); }; });
+  }
+  var recCache = { at: 0, list: null };
+  function recHome(el) {
+    var draw = function (list) {
+      var box = $('#h-rec', el); if (!box) return;
+      box.innerHTML = (list || []).filter(function (r) { return r.state === 'ready' && inProg(r.program_id); }).map(function (r) {
+        return '<a class="card alert-card zoom-todo" href="#/meeting/' + h(r.meeting_id) + '"><span class="zic">' + ICON_ZOOM + '</span><span class="grow"><strong>' + h(r.meeting) + ' recording is ready</strong>' +
+          '<br><span class="small">' + h([fmtDate(r.date), r.parts > 1 ? plural(r.parts, 'part', 'parts') : '', r.minutes ? recLen(r.minutes) : ''].filter(Boolean).join(' · ')) + '</span></span><span class="badge">Watch</span></a>';
+      }).join('');
+    };
+    if (recCache.list && Date.now() - recCache.at < 120000) return draw(recCache.list);
+    Api.call('ozRecRecent', {}).then(function (r) { recCache = { at: Date.now(), list: r.list }; draw(r.list); }).catch(function () {});
   }
 
   /* ---------- Zoom (build 13): one Zoom meeting per outreach meeting, a link per center ---------- */
@@ -1080,6 +1131,7 @@
             '<div class="row-btns"><button class="btn ghost" id="oz-wait">Waiting for approval</button><button class="btn ghost" id="oz-joined">Who joined</button></div><div id="oz-extra"></div>';
         }
         html += '<a class="btn ghost block" href="#/zoomall/' + h(id) + '" style="margin-top:10px">All links</a></div>';
+        if (canRec()) html += '<div id="z-rec"></div>';
         if (d.can_send_all) {
           var ns = ozIds(d, false).length, sn = ozIds(d, true).length;
           html += '<div class="card"><h2>Send links</h2><p class="small muted">' + ns + ' not sent yet · ' + sn + ' sent</p>' +
@@ -1151,6 +1203,7 @@
       var ac = $('#oz-add-center', el); if (ac) ac.onclick = function () { ozAddCenterPop(id, mt, redo); };
       var pk = $('#oz-copy-pick', el); if (pk) pk.onclick = function () { ozCopyPick(id, redo); };
       if (z && zView() === 'table') wireOzTable(el, id, d, mt, redo);
+      if (z && canRec()) recLoad(el, '#z-rec', id, false);
       $all('[data-cancel]', el).forEach(function (b) { b.onclick = function () { if (!confirm('Remove this center\'s Zoom link or saved email? A sent link stops working.')) return; busy(true); Api.call('ozCancel', { meeting_id: id, center_id: b.dataset.cancel }).then(function () { busy(false); redo('Link cancelled'); }).catch(fail); }; });
     });
   }
@@ -3182,7 +3235,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.9 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.10 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
