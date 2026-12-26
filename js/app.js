@@ -1056,12 +1056,20 @@
     var head = '<section class="card rec"><div class="rec-h"><span class="zic">' + ICON_ZOOM + '</span><h2 class="grow">Recording</h2>';
     if (err) return head + '</div><p class="note-warn small">' + h(err) + '</p><button type="button" class="btn ghost mini" data-rec-check="' + h(id) + '">Check now</button></section>';
     if (!r || r.zoom === false) return '';
-    if (r.state === 'ready') return head + '<span class="badge">Ready</span></div>' +
-      '<p class="small muted">' + h([r.parts > 1 ? r.parts + ' parts' : '1 part', r.minutes ? recLen(r.minutes) : '', recSize(r.size), r.found ? 'ready ' + recWhen(r.found) : ''].filter(Boolean).join(' · ')) + '</p>' +
-      '<a class="btn block" target="_blank" rel="noopener" href="' + h(r.url) + '" data-rec-open="' + h(id) + '">Watch the recording</a>' +
-      (r.passcode ? '<div class="rec-pc"><span>Passcode <b>' + h(r.passcode) + '</b></span><button type="button" class="btn ghost mini" data-rec-copy="' + h(r.passcode) + '">Copy passcode</button></div>' : '') +
-      '<button type="button" class="btn quiet mini" data-rec-copy="' + h(r.url) + '" data-t="Link copied">Copy link</button>' +
-      '<p class="small muted" style="margin-top:8px">Only the Admin and the program Coordinator see this. The video stays on Zoom.</p></section>';
+    if (r.state === 'ready') {
+      var all = '*' + (r.meeting || 'Meeting') + ' · Zoom recording*\n' + r.url + (r.passcode ? '\nPasscode: ' + r.passcode : '');
+      var line = function (label, val, cls) {
+        return '<div class="rec-item"><div style="min-width:0;flex:1"><span class="rec-l">' + label + '</span><div class="rec-v' + cls + '">' + h(val) + '</div></div>' +
+          '<button type="button" class="btn ghost mini" data-rec-copy="' + h(val) + '" data-t="' + label + ' copied">Copy</button></div>';
+      };
+      return head + '<span class="badge">Ready</span></div>' +
+        '<p class="small muted">' + h([r.parts > 1 ? r.parts + ' parts' : '1 part', r.minutes ? recLen(r.minutes) : '', recSize(r.size), r.found ? 'ready ' + recWhen(r.found) : ''].filter(Boolean).join(' · ')) + '</p>' +
+        '<a class="btn block" target="_blank" rel="noopener" href="' + h(r.watch || r.url) + '" data-rec-open="' + h(id) + '">Watch the recording</a>' +
+        line('Link', r.url, ' url') + (r.passcode ? line('Passcode', r.passcode, ' pc') : '') +
+        '<button type="button" class="btn ghost block" style="margin-top:10px" data-rec-share="' + h(all) + '">Share link and passcode</button>' +
+        (r.download ? '<p class="small muted" style="margin-top:8px">✓ People who watch can also download it from Zoom\'s page.</p>' : r.downloadNote ? '<p class="note-warn small">' + h(r.downloadNote) + '</p>' : '') +
+        '<p class="small muted" style="margin-top:8px">Watch opens it here without typing the passcode. Only the Admin and the program Coordinator see this card. The video stays on Zoom.</p></section>';
+    }
     return head + (r.state === 'processing' ? '<span class="badge warn">Preparing</span>' : '<span class="badge off">None yet</span>') + '</div>' +
       '<p class="small">' + (r.state === 'processing' ? 'Zoom is still preparing the recording' + (r.parts ? ' (' + plural(r.parts, 'part', 'parts') + ')' : '') + '. It can take a while after recording stops; it shows here when ready.'
         : 'No recording yet. In Zoom, the host records the part wanted with <b>Record ▸ Record to the Cloud</b> (not “on this computer”). It shows here once Zoom has prepared it.') + '</p>' +
@@ -1080,6 +1088,13 @@
     $all('[data-rec-check]', box).forEach(function (b) { b.onclick = function () { recLoad(el, sel, b.dataset.recCheck, true, b); }; });
     $all('[data-rec-open]', box).forEach(function (a) { a.addEventListener('click', function () { Api.call('ozRecOpened', { meeting_id: a.dataset.recOpen }).catch(function () {}); }); });
     $all('[data-rec-copy]', box).forEach(function (b) { b.onclick = function () { copyText(b.dataset.recCopy, b.dataset.t || 'Passcode copied'); }; });
+    $all('[data-rec-share]', box).forEach(function (b) {
+      b.onclick = function () {
+        var tx = b.dataset.recShare;
+        if (navigator.share) navigator.share({ text: tx }).catch(function () {});
+        else window.open('https://wa.me/?text=' + encodeURIComponent(tx), '_blank', 'noopener');
+      };
+    });
   }
   var recCache = { at: 0, list: null };
   function recHome(el) {
@@ -3235,7 +3250,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.10 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.10.2 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;

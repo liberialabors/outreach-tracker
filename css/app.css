@@ -644,5 +644,9 @@ table.dup-t td:first-child { color: var(--muted); width: 32%; }
 .card.rec .rec-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .card.rec .rec-h h2 { margin: 0; }
 .card.rec .btn.block { margin: 10px 0 8px; }
-.rec-pc { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
-.rec-pc b { letter-spacing: .04em; }
+.rec-item { margin-top: 10px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; display: flex; align-items: center; gap: 10px; }
+.rec-l { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.rec-v { margin-top: 2px; font-size: .9rem; }
+.rec-v.url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-v.pc { font-size: 1.25rem; font-weight: 800; letter-spacing: .06em; }
+.rec-b { display: flex; gap: 8px; }
