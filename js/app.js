@@ -1056,6 +1056,7 @@
     var head = '<section class="card rec"><div class="rec-h"><span class="zic">' + ICON_ZOOM + '</span><h2 class="grow">Recording</h2>';
     if (err) return head + '</div><p class="note-warn small">' + h(err) + '</p><button type="button" class="btn ghost mini" data-rec-check="' + h(id) + '">Check now</button></section>';
     if (!r || r.zoom === false) return '';
+    var oldServer = r.state === 'ready' && !('watch' in r) ? '<p class="error small"><b>The servers are not updated yet</b>, so the passcode shows wrong and Watch asks for it. Paste the new Code.gs in the Outreach Tracker Apps Script (and Code.gs and Meetings.gs in LivingSeed Meetings), then in each: <b>Deploy ▸ Manage deployments ▸ Edit (pencil) ▸ Version: New version ▸ Deploy</b>.</p>' : '';
     if (r.state === 'ready') {
       var all = '*' + (r.meeting || 'Meeting') + ' · Zoom recording*\n' + r.url + (r.passcode ? '\nPasscode: ' + r.passcode : '');
       var line = function (label, val, cls) {
@@ -1064,7 +1065,7 @@
       };
       return head + '<span class="badge">Ready</span></div>' +
         '<p class="small muted">' + h([r.parts > 1 ? r.parts + ' parts' : '1 part', r.minutes ? recLen(r.minutes) : '', recSize(r.size), r.found ? 'ready ' + recWhen(r.found) : ''].filter(Boolean).join(' · ')) + '</p>' +
-        '<a class="btn block" target="_blank" rel="noopener" href="' + h(r.watch || r.url) + '" data-rec-open="' + h(id) + '">Watch the recording</a>' +
+        oldServer + '<a class="btn block" target="_blank" rel="noopener" href="' + h(r.watch || r.url) + '" data-rec-open="' + h(id) + '" data-pc="' + h(r.passcode && r.passcode.length <= 20 ? r.passcode : '') + '">Watch the recording</a>' +
         line('Link', r.url, ' url') + (r.passcode ? line('Passcode', r.passcode, ' pc') : '') +
         '<button type="button" class="btn ghost block" style="margin-top:10px" data-rec-share="' + h(all) + '">Share link and passcode</button>' +
         (r.download ? '<p class="small muted" style="margin-top:8px">✓ People who watch can also download it from Zoom\'s page.</p>' : r.downloadNote ? '<p class="note-warn small">' + h(r.downloadNote) + '</p>' : '') +
@@ -1086,7 +1087,12 @@
   }
   function wireRec(box, el, sel) {
     $all('[data-rec-check]', box).forEach(function (b) { b.onclick = function () { recLoad(el, sel, b.dataset.recCheck, true, b); }; });
-    $all('[data-rec-open]', box).forEach(function (a) { a.addEventListener('click', function () { Api.call('ozRecOpened', { meeting_id: a.dataset.recOpen }).catch(function () {}); }); });
+    $all('[data-rec-open]', box).forEach(function (a) {
+      a.addEventListener('click', function () {   // the passcode is copied too, in case Zoom still asks for it
+        if (a.dataset.pc && navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(a.dataset.pc).then(function () { toast('Passcode copied: paste it if Zoom asks'); }, function () {});
+        Api.call('ozRecOpened', { meeting_id: a.dataset.recOpen }).catch(function () {});
+      });
+    });
     $all('[data-rec-copy]', box).forEach(function (b) { b.onclick = function () { copyText(b.dataset.recCopy, b.dataset.t || 'Passcode copied'); }; });
     $all('[data-rec-share]', box).forEach(function (b) {
       b.onclick = function () {
@@ -3250,7 +3256,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.10.2 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.10.3 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;
