@@ -1992,10 +1992,11 @@
       '<label class="field">School<span class="hint">Optional</span><input type="text" name="school" value="' + h(v.school) + '"></label>' +
       '<label class="check consent"><input type="checkbox" name="consent"' + (v.guardian_consent ? ' checked' : '') + '><span><strong>The guardian agrees</strong> that we keep these details to follow up with the child.' +
         '</span></label>' +
+      '<div class="dup card warn" hidden></div>' +
       '<div class="later card" hidden><p><strong>Some details are missing</strong></p><p class="small later-what"></p>' +
         '<p class="small muted">You can fill them now, or save and fill them later. The child is then listed under Children → To complete, with a reminder on Home.</p>' +
         '<div class="stack"><button type="button" class="btn quiet block" data-l="now">Fill them now</button><button type="button" class="btn block" data-l="later">Save, I will fill them later</button></div></div>',
-      p ? 'Save' : firstTimer ? 'Add and mark present' : 'Add child', function (form) {
+      p ? 'Save' : firstTimer ? 'Add and mark present' : 'Add child', function (form, dlg) {
         var f = form.elements, box = $('.later', form);
         var vals = { participant_id: p ? p.participant_id : undefined, center_id: centerId, name: f.name.value.trim().replace(/\s+/g, ' '),
           birth_date: f.birth_date.value, guardian_name: f.guardian_name.value.trim(), guardian_phone: f.guardian_phone.value.trim(),
@@ -2006,6 +2007,22 @@
         if (gd && gd < 7) throw new Error('The guardian\'s phone number looks too short. Correct it or leave it empty.');
         if (cd && cd < 7) throw new Error('The child\'s phone number looks too short. Correct it or leave it empty.');
         if (needPhone && !gd && !cd) { f.guardian_phone.focus(); throw new Error('Enter at least one phone number: the child\'s or the guardian\'s.'); }
+        // 13.12: a new child: first check the program for the same or a similar name (online; the Duplicates screen catches the rest)
+        if (!p && form.dataset.dupok !== '1' && navigator.onLine) {
+          return Api.call('childMatches', { center_id: centerId, name: vals.name, guardian_phone: vals.guardian_phone, phone: vals.phone }).then(function (r) {
+            var ms = (r && r.matches) || [], dup = $('.dup', form);
+            form.dataset.dupok = '1';
+            if (!ms.length) { setTimeout(function () { form.requestSubmit(); }, 0); return true; }
+            dup.innerHTML = '<p><strong>' + (ms.length === 1 ? 'This child may already be in the program' : 'These children may already be in the program') + '</strong></p>' +
+              ms.map(function (m) { return '<div class="dup-row"><b>' + h(m.name) + '</b><span class="small muted">' + h([m.same_center ? 'this center' : m.center, m.phone_end ? 'phone ' + m.phone_end : '', m.inactive ? 'not active' : ''].filter(Boolean).join(' · ')) + '</span><span class="small dup-why">' + h(m.why) + '</span></div>'; }).join('') +
+              '<p class="small muted">Adding the same child twice splits his attendance and follow-up. ' + (ms.some(function (m) { return m.same_center; }) ? 'Search for him on the list instead' + (ms.some(function (m) { return m.inactive; }) ? ', or ask a leader to switch him on again' : '') + '.' : 'If he moved center, ask a leader to move him.') + '</p>' +
+              '<div class="stack"><button type="button" class="btn quiet block" data-d="cancel">Cancel, he is already there</button><button type="button" class="btn block" data-d="add">It is a different child: add</button></div>';
+            dup.hidden = false; dup.scrollIntoView({ block: 'nearest' });
+            $('[data-d=cancel]', dup).onclick = function () { dlg.close(); };
+            $('[data-d=add]', dup).onclick = function () { dup.hidden = true; form.requestSubmit(); };
+            return true;
+          }, function () { form.dataset.dupok = '1'; setTimeout(function () { form.requestSubmit(); }, 0); return true; });
+        }
         var missing = [];
         if (!gd && !cd) missing.push('a phone number (child\'s or guardian\'s)');
         if (!vals.address) missing.push('address');
@@ -3284,7 +3301,7 @@
       installHtml(true) +
       '<button type="button" class="btn quiet block" id="tour-again">' + ICON.help + ' Show the tips again</button>' +
       '<button class="btn danger block" id="out">Sign out</button>' +
-      '<p class="small muted center">Outreach Tracker, version 13.11 · signed in with LivingSeed</p>';
+      '<p class="small muted center">Outreach Tracker, version 13.12 · signed in with LivingSeed</p>';
     $('#my').onclick = myDetailsForm;
     wireInstall(el);
     var cr = $('#child-rules', el); if (cr) cr.onclick = childRulesForm;

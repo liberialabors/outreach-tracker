@@ -662,3 +662,8 @@ table.dup-t td:first-child { color: var(--muted); width: 32%; }
 .att-top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .att-top input[type=search] { flex: 1; margin: 0; }
 .att-top .btn { flex: none; white-space: nowrap; }
+/* 13.12: possible same child */
+.dup.card{margin-top:12px;border:1px solid #f5c26b;background:#fff8e6}
+.dup-row{display:flex;flex-direction:column;padding:6px 0;border-top:1px dashed #f0d9a8}
+.dup-row:first-of-type{border-top:0}
+.dup-why{color:#9a5b00;font-weight:600}
